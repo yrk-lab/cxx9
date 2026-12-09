@@ -5,7 +5,8 @@
  * and the fences.  The Plan 9 compilers have none: each
  * operation is done under one lock, whose taking and letting go are
  * full barriers on the processors Plan 9 runs on.  The memory orders
- * are therefore all seq_cst.
+ * are therefore all seq_cst.  The functions for each size are made by
+ * macros that paste names (##), which need cpp: compile with -p.
  */
 #include <u.h>
 #include <libc.h>
