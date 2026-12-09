@@ -1,0 +1,14 @@
+/*
+ * Linux's sendfile, a copy loop in rt/posix.c.  libc++'s copy_file
+ * takes it when this header exists; otherwise it uses fstream,
+ * which needs the localization this libc++ is built without.
+ */
+#ifndef __EDG9_SYS_SENDFILE_H
+#define __EDG9_SYS_SENDFILE_H
+#include <sys/types.h>
+
+extern "C" {
+ssize_t	sendfile(int, int, off_t*, size_t);
+}
+
+#endif

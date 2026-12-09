@@ -1,6 +1,7 @@
 /*
  * ISO C stdio.h over the native libc.  A FILE is a file descriptor
  * with a buffer (rt/stdio.c); the formats are ISO C's, not print(2)'s.
+ * remove and rename are rt/posix.c's, which set errno.
  */
 #ifndef __EDG9_STDIO_H
 #define __EDG9_STDIO_H
@@ -26,8 +27,8 @@ extern FILE	*stdin;
 extern FILE	*stdout;
 extern FILE	*stderr;
 
-int	remove(const char*);
-int	rename(const char*, const char*);
+int	__edg9_remove(const char*);	/* rt/posix.c */
+int	__edg9_rename(const char*, const char*);
 FILE*	tmpfile(void);
 char*	tmpnam(char*);
 int	fclose(FILE*);
@@ -71,6 +72,22 @@ void	clearerr(FILE*);
 int	feof(FILE*);
 int	ferror(FILE*);
 void	perror(const char*);
+}
+
+/*
+ * remove and rename set errno, which <filesystem> reads.  Functions,
+ * not macros: a macro would rename list's remove member as well.
+ */
+inline int
+remove(const char *name)
+{
+	return __edg9_remove(name);
+}
+
+inline int
+rename(const char *old, const char *name)
+{
+	return __edg9_rename(old, name);
 }
 
 #endif
