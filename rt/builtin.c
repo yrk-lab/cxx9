@@ -112,3 +112,61 @@ double __builtin_ceill(double x) { return ceil(x); }
 double __builtin_floor(double x) { return floor(x); }
 float __builtin_floorf(float x) { return floor(x); }
 double __builtin_floorl(double x) { return floor(x); }
+
+/* the wide ones, over rt/misc.c and rt/wchar.c; wchar_t is an int */
+extern usize wcslen(int*);
+extern int wcscmp(int*, int*);
+extern int wcsncmp(int*, int*, usize);
+extern int *wcschr(int*, int);
+extern int *wmemcpy(int*, int*, usize);
+extern int *wmemmove(int*, int*, usize);
+extern int wmemcmp(int*, int*, usize);
+extern int *wmemchr(int*, int, usize);
+
+usize
+__builtin_wcslen(int *s)
+{
+	return wcslen(s);
+}
+
+int
+__builtin_wcscmp(int *a, int *b)
+{
+	return wcscmp(a, b);
+}
+
+int
+__builtin_wcsncmp(int *a, int *b, usize n)
+{
+	return wcsncmp(a, b, n);
+}
+
+int*
+__builtin_wcschr(int *s, int c)
+{
+	return wcschr(s, c);
+}
+
+int*
+__builtin_wmemcpy(int *d, int *s, usize n)
+{
+	return wmemcpy(d, s, n);
+}
+
+int*
+__builtin_wmemmove(int *d, int *s, usize n)
+{
+	return wmemmove(d, s, n);
+}
+
+int
+__builtin_wmemcmp(int *a, int *b, usize n)
+{
+	return wmemcmp(a, b, n);
+}
+
+int*
+__builtin_wmemchr(int *s, int c, usize n)
+{
+	return wmemchr(s, c, n);
+}

@@ -1,14 +1,19 @@
 /*
- * ISO C wchar.h, as far as the C++ library uses it without wide
- * characters (_LIBCPP_HAS_NO_WIDE_CHARACTERS): mbstate_t and the
- * multibyte conversions.  wchar_t is a 32-bit int, as a Rune.
+ * ISO C wchar.h without the wide stream functions (libc++ is built
+ * without localization, so without iostreams): mbstate_t, the
+ * multibyte conversions, the wcs and wmem functions, the numeric
+ * conversions and swprintf (rt/misc.c, rt/wchar.c).  wchar_t is a
+ * 32-bit int, as a Rune.
  */
 #ifndef __EDG9_WCHAR_H
 #define __EDG9_WCHAR_H
 #include <stddef.h>
 #include <uchar.h>
+#include <stdarg.h>
 
 #define WEOF	((wint_t)-1)
+#define WCHAR_MIN	(-2147483647-1)
+#define WCHAR_MAX	2147483647
 
 extern "C" {
 typedef unsigned int wint_t;
@@ -26,6 +31,30 @@ wchar_t*	wmemmove(wchar_t*, const wchar_t*, size_t);
 wchar_t*	wmemset(wchar_t*, wchar_t, size_t);
 int	wmemcmp(const wchar_t*, const wchar_t*, size_t);
 wchar_t*	wmemchr(const wchar_t*, wchar_t, size_t);
+int	wcscmp(const wchar_t*, const wchar_t*);
+int	wcsncmp(const wchar_t*, const wchar_t*, size_t);
+int	wcscoll(const wchar_t*, const wchar_t*);
+size_t	wcsxfrm(wchar_t*, const wchar_t*, size_t);
+wchar_t*	wcscpy(wchar_t*, const wchar_t*);
+wchar_t*	wcsncpy(wchar_t*, const wchar_t*, size_t);
+wchar_t*	wcscat(wchar_t*, const wchar_t*);
+wchar_t*	wcsncat(wchar_t*, const wchar_t*, size_t);
+size_t	wcsspn(const wchar_t*, const wchar_t*);
+size_t	wcscspn(const wchar_t*, const wchar_t*);
+wchar_t*	wcstok(wchar_t*, const wchar_t*, wchar_t**);
+long	wcstol(const wchar_t*, wchar_t**, int);
+unsigned long	wcstoul(const wchar_t*, wchar_t**, int);
+long long	wcstoll(const wchar_t*, wchar_t**, int);
+unsigned long long	wcstoull(const wchar_t*, wchar_t**, int);
+float	wcstof(const wchar_t*, wchar_t**);
+double	wcstod(const wchar_t*, wchar_t**);
+long double	wcstold(const wchar_t*, wchar_t**);
+int	swprintf(wchar_t*, size_t, const wchar_t*, ...);
+int	vswprintf(wchar_t*, size_t, const wchar_t*, va_list);
+wchar_t*	wcschr(const wchar_t*, wchar_t);
+wchar_t*	wcsrchr(const wchar_t*, wchar_t);
+wchar_t*	wcspbrk(const wchar_t*, const wchar_t*);
+wchar_t*	wcsstr(const wchar_t*, const wchar_t*);
 }
 
 #endif
