@@ -7,9 +7,9 @@
 #include <libc.h>
 
 int
-posix_memalign(void **p, usize align, usize size)
+posix_memalign(void **p, usize a, usize size)
 {
-	*p = mallocalign(size, align, 0, 0);
+	*p = mallocalign(size, a, 0, 0);
 	if(*p == nil)
 		return -1;
 	return 0;
