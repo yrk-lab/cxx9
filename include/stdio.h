@@ -35,6 +35,8 @@ int	fclose(FILE*);
 int	fflush(FILE*);
 FILE*	fopen(const char*, const char*);
 FILE*	freopen(const char*, const char*, FILE*);
+FILE*	fdopen(int, const char*);	/* POSIX */
+int	fileno(FILE*);
 void	setbuf(FILE*, char*);
 int	setvbuf(FILE*, char*, int, size_t);
 int	fprintf(FILE*, const char*, ...);

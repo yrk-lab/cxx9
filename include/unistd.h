@@ -24,6 +24,7 @@
 extern "C" {
 int	access(const char*, int);
 long	sysconf(int);
+int	isatty(int);
 int	close(int);
 int	chdir(const char*);
 char*	getcwd(char*, size_t);

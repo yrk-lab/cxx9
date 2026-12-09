@@ -66,6 +66,7 @@ int	wctomb(char*, wchar_t);
 size_t	mbstowcs(wchar_t*, const char*, size_t);
 size_t	wcstombs(char*, const wchar_t*, size_t);
 char*	realpath(const char*, char*);	/* POSIX, rt/posix.c */
+int	mkstemp(char*);	/* POSIX (rt/posix.c) */
 }
 
 #endif

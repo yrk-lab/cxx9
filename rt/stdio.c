@@ -287,6 +287,44 @@ freopen(char *name, char *mode, FILE *f)
 	return f;
 }
 
+/* POSIX's: a FILE over an open file descriptor */
+FILE*
+fdopen(int fd, char *mode)
+{
+	FILE *f;
+	int flags;
+
+	switch(mode[0]){
+	case 'r':
+		flags = Fread;
+		break;
+	case 'w':
+		flags = Fwrite;
+		break;
+	case 'a':
+		flags = Fwrite|Fappend;
+		seek(fd, 0, 2);
+		break;
+	default:
+		return nil;
+	}
+	if(strchr(mode, '+') != nil)
+		flags |= Fread|Fwrite;
+	f = newfile();
+	if(f == nil)
+		return nil;
+	f->fd = fd;
+	f->flags = Fused|flags;
+	f->mode = IOFBF;
+	return f;
+}
+
+int
+fileno(FILE *f)
+{
+	return f->fd;
+}
+
 int
 fclose(FILE *f)
 {

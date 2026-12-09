@@ -809,3 +809,42 @@ utimes(char *name, Timeval *tv)
 	}
 	return 0;
 }
+
+/* stdlib.h: create the file that name, ending in XXXXXX, names once those are replaced */
+int
+mkstemp(char *name)
+{
+	static ulong n;
+	char *x;
+	int i, fd, len;
+	ulong v;
+
+	len = strlen(name);
+	if(len < 6 || strcmp(name+len-6, "XXXXXX") != 0){
+		seterr(EINVAL);
+		return -1;
+	}
+	x = name+len-6;
+	for(i = 0; i < 100; i++){
+		v = getpid()*7919 + n++*104729 + nsec();
+		snprint(x, 7, "%.6lux", v & 0xFFFFFF);
+		fd = create(name, ORDWR|OEXCL, 0600);
+		if(fd >= 0)
+			return fd;
+	}
+	seterrno();
+	return -1;
+}
+
+/* unistd.h: whether fd is a console */
+int
+isatty(int fd)
+{
+	char buf[64];
+	int n;
+
+	if(fd2path(fd, buf, sizeof buf) < 0)
+		return 0;
+	n = strlen(buf);
+	return n >= 4 && strcmp(buf+n-4, "cons") == 0;
+}
