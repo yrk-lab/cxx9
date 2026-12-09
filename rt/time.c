@@ -4,7 +4,7 @@
  * asctime and ctime with Plan 9's types (long, Tm*), so the ISO
  * ones are here as __edg9_time etc., for include/time.h to name;
  * clock, difftime, mktime, strftime and timespec_get are ISO's.
- * The local zone is tzload("local").
+ * Tm in UTC or the local zone comes from rt/tm$SYS.c.
  */
 #include <u.h>
 #include <libc.h>
@@ -47,18 +47,7 @@ static char *month[] = {
 	"August", "September", "October", "November", "December",
 };
 
-static Tzone*
-localtz(void)
-{
-	static Tzone *tz;
-	static int loaded;
-
-	if(!loaded){
-		loaded = 1;
-		tz = tzload("local");
-	}
-	return tz;
-}
+extern Tm *__edg9_tm(Tm*, vlong, int);	/* rt/tm$SYS.c */
 
 static void
 fromtm(struct tm *t, Tm *p)
@@ -106,7 +95,6 @@ mktime(struct tm *t)
 {
 	vlong y, s, u;
 	int mon;
-	Tzone *tz;
 	Tm p;
 
 	mon = t->tm_mon;
@@ -119,13 +107,12 @@ mktime(struct tm *t)
 	s = days(y, mon+1, 1) + t->tm_mday - 1;
 	s = s*86400 + (vlong)t->tm_hour*3600 + (vlong)t->tm_min*60 + t->tm_sec;
 	/* s is local; the zone's offset depends on the time */
-	tz = localtz();
-	tmtime(&p, s, tz);
+	__edg9_tm(&p, s, 1);
 	u = s - p.tzoff;
-	tmtime(&p, u, tz);
+	__edg9_tm(&p, u, 1);
 	if(s - p.tzoff != u){
 		u = s - p.tzoff;
-		tmtime(&p, u, tz);
+		__edg9_tm(&p, u, 1);
 	}
 	fromtm(t, &p);
 	return u;
@@ -161,7 +148,7 @@ __edg9_gmtime(vlong *tp)
 	static struct tm t;
 	Tm p;
 
-	tmtime(&p, *tp, nil);
+	__edg9_tm(&p, *tp, 0);
 	fromtm(&t, &p);
 	return &t;
 }
@@ -172,7 +159,7 @@ __edg9_localtime(vlong *tp)
 	static struct tm t;
 	Tm p;
 
-	tmtime(&p, *tp, localtz());
+	__edg9_tm(&p, *tp, 1);
 	fromtm(&t, &p);
 	return &t;
 }
