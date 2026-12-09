@@ -7,8 +7,8 @@
  *
  * A thread's state (Thread) begins with the block that the generated
  * C reaches the exception handling runtime's variables in
- * (edg/patch: kencc_thread_var; Ntls bytes); proc.c's __edg9_tls
- * points at it.
+ * (edg/patch: kencc_thread_var; Ntls bytes), its first exception's
+ * memory among them; proc.c's __edg9_tls points at it.
  *
  *	pthread_mutex_t	a Lock over the rest; who finds it taken counts
  *			itself a waiter and waits on the semaphore, and
@@ -24,7 +24,7 @@
 
 enum
 {
-	Ntls		= 8*64,	/* edg/patch: kencc_thread_vars, KENCC_THREAD_VAR_SIZE */
+	Ntls		= 8*64+8192,	/* edg/patch: kencc_thread_vars */
 	Nkeys		= 64,
 
 	/* include/errno.h */
