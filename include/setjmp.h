@@ -1,6 +1,6 @@
 #ifndef __EDG9_SETJMP_H
 #define __EDG9_SETJMP_H
-#include <u.h>	/* jmp_buf: two words, sp and pc */
+/* jmp_buf (two words, sp and pc) comes from u.h, included first */
 
 extern "C" {
 int	setjmp(jmp_buf);

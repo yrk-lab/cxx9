@@ -5,7 +5,7 @@
  */
 #ifndef __EDG9_STDDEF_H
 #define __EDG9_STDDEF_H
-#include <u.h>
+/* usize and intptr come from u.h, included first, as for libc.h */
 
 typedef usize size_t;
 typedef intptr ptrdiff_t;
