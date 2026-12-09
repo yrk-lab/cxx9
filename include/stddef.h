@@ -9,6 +9,8 @@
 
 typedef usize size_t;
 typedef intptr ptrdiff_t;
+/* the strictest alignment: 8 on 64-bit, 4 on 32-bit */
+typedef struct { long long __ll; double __d; } max_align_t;
 
 #define NULL 0
 #define offsetof(t, m) ((size_t)__INTADDR__(&(((t*)0)->m)))

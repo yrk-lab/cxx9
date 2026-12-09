@@ -1,0 +1,25 @@
+/*
+ * ISO C ctype.h.  Plan 9's ctype.h has only macros; the C++
+ * library undefines them and calls functions, which are in rt/.
+ */
+#ifndef __EDG9_CTYPE_H
+#define __EDG9_CTYPE_H
+
+extern "C" {
+int	isalnum(int);
+int	isalpha(int);
+int	isblank(int);
+int	iscntrl(int);
+int	isdigit(int);
+int	isgraph(int);
+int	islower(int);
+int	isprint(int);
+int	ispunct(int);
+int	isspace(int);
+int	isupper(int);
+int	isxdigit(int);
+int	tolower(int);
+int	toupper(int);
+}
+
+#endif

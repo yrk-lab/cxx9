@@ -1,0 +1,107 @@
+/*
+ * The compiler builtins that the generated C still calls, with the
+ * prototypes EDG gives them (edg/patch: kencc declares them like any
+ * other function).  size_t is usize; long is 32 bits everywhere.
+ */
+#include <u.h>
+#include <libc.h>
+
+void*
+__builtin_memcpy(void *d, void *s, usize n)
+{
+	return memmove(d, s, n);
+}
+
+void*
+__builtin_memmove(void *d, void *s, usize n)
+{
+	return memmove(d, s, n);
+}
+
+void*
+__builtin_memset(void *d, int c, usize n)
+{
+	return memset(d, c, n);
+}
+
+int
+__builtin_memcmp(void *a, void *b, usize n)
+{
+	return memcmp(a, b, n);
+}
+
+void*
+__builtin_memchr(void *s, int c, usize n)
+{
+	return memchr(s, c, n);
+}
+
+char*
+__builtin_char_memchr(char *s, int c, usize n)
+{
+	return memchr(s, c, n);
+}
+
+usize
+__builtin_strlen(char *s)
+{
+	return strlen(s);
+}
+
+int
+__builtin_strcmp(char *a, char *b)
+{
+	return strcmp(a, b);
+}
+
+void
+__builtin_abort(void)
+{
+	abort();
+}
+
+void
+__builtin_trap(void)
+{
+	abort();
+}
+
+static int
+popcount64(uvlong x)
+{
+	int n;
+
+	for(n = 0; x != 0; x &= x-1)
+		n++;
+	return n;
+}
+
+static int
+clz64(uvlong x, int bits)
+{
+	int n;
+
+	for(n = 0; n < bits && (x & 1ULL<<(bits-1-n)) == 0; n++)
+		;
+	return n;
+}
+
+static int
+ctz64(uvlong x, int bits)
+{
+	int n;
+
+	for(n = 0; n < bits && (x & 1ULL<<n) == 0; n++)
+		;
+	return n;
+}
+
+int __builtin_popcount(uint x) { return popcount64(x); }
+int __builtin_popcountl(ulong x) { return popcount64(x); }
+int __builtin_popcountll(uvlong x) { return popcount64(x); }
+int __builtin_clz(uint x) { return clz64(x, 8*sizeof x); }
+int __builtin_clzl(ulong x) { return clz64(x, 8*sizeof x); }
+int __builtin_clzll(uvlong x) { return clz64(x, 8*sizeof x); }
+int __builtin_ctz(uint x) { return ctz64(x, 8*sizeof x); }
+int __builtin_ctzl(ulong x) { return ctz64(x, 8*sizeof x); }
+int __builtin_ctzll(uvlong x) { return ctz64(x, 8*sizeof x); }
