@@ -9,6 +9,7 @@
 #include <sys/types.h>
 
 #define _POSIX_VERSION	200809L
+#define _POSIX_TIMERS	200809L	/* clock_gettime (rt/time.c) */
 #define F_OK	0
 #define X_OK	1
 #define W_OK	2
@@ -16,11 +17,13 @@
 #define _PC_LINK_MAX	0
 #define _PC_NAME_MAX	3
 #define _PC_PATH_MAX	4
+#define _SC_NPROCESSORS_ONLN	84
 
 #define chdir	__edg9_chdir
 
 extern "C" {
 int	access(const char*, int);
+long	sysconf(int);
 int	close(int);
 int	chdir(const char*);
 char*	getcwd(char*, size_t);

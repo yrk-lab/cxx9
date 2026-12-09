@@ -107,6 +107,23 @@ strerror(int n)
 	return buf;
 }
 
+/* POSIX's: strerror into buf, for threads */
+int
+strerror_r(int n, char *buf, usize len)
+{
+	int i;
+
+	if(len == 0)
+		return 34;	/* ERANGE */
+	for(i = 0; i < nelem(errstrs); i++)
+		if(errstrs[i].n == n){
+			strecpy(buf, buf+len, errstrs[i].s);
+			return 0;
+		}
+	snprint(buf, len, "unknown error %d", n);	/* not strerror's buffer: another thread's */
+	return 0;
+}
+
 int
 strcoll(char *a, char *b)
 {

@@ -5,6 +5,9 @@
 
 #define CLOCKS_PER_SEC	1000
 #define TIME_UTC	1
+/* POSIX clocks (rt/time.c): both are nsec's */
+#define CLOCK_REALTIME	0
+#define CLOCK_MONOTONIC	1
 
 /*
  * The native libc has time, gmtime, localtime, asctime and ctime
@@ -19,6 +22,7 @@
 extern "C" {
 typedef long	clock_t;
 typedef long long	time_t;
+typedef int	clockid_t;
 struct timespec {
 	time_t	tv_sec;
 	long	tv_nsec;
@@ -32,6 +36,8 @@ double	difftime(time_t, time_t);
 time_t	mktime(struct tm*);
 time_t	time(time_t*);
 int	timespec_get(struct timespec*, int);
+int	clock_gettime(clockid_t, struct timespec*);
+int	nanosleep(const struct timespec*, struct timespec*);
 char*	asctime(const struct tm*);
 char*	ctime(const time_t*);
 struct tm*	gmtime(const time_t*);

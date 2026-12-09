@@ -1,0 +1,9 @@
+/* POSIX sched.h: sched_yield (rt/thread.c) */
+#ifndef __EDG9_SCHED_H
+#define __EDG9_SCHED_H
+
+extern "C" {
+int	sched_yield(void);
+}
+
+#endif

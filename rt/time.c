@@ -325,3 +325,30 @@ strftime(char *s, usize max, char *fmt, struct tm *t)
 	s[n] = 0;
 	return n;
 }
+
+/* include/time.h's POSIX clocks: realtime and monotonic are both nsec */
+int
+clock_gettime(int, Timespec *ts)
+{
+	vlong ns;
+
+	ns = nsec();
+	ts->tv_sec = ns / 1000000000;
+	ts->tv_nsec = ns % 1000000000;
+	return 0;
+}
+
+int
+nanosleep(Timespec *ts, Timespec *rem)
+{
+	vlong ms;
+
+	ms = ts->tv_sec*1000 + (ts->tv_nsec + 999999) / 1000000;
+	if(ms > 0)
+		sleep(ms);
+	if(rem != nil){
+		rem->tv_sec = 0;
+		rem->tv_nsec = 0;
+	}
+	return 0;
+}
