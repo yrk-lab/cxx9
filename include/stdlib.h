@@ -9,8 +9,7 @@ void*	realloc(void*, ulong);
 void	free(void*);
 void	abort(void);
 int	atexit(void(*)(void));
-void	exit(int);		/* EDG's runtime: static_init.c */
-void	_exit(int);		/* edg9 runtime: rt/exit.c */
+void	exit(int);		/* rt/exit.c */
 char*	getenv(char*);
 int	posix_memalign(void**, size_t, size_t);	/* rt/memalign.c */
 }
