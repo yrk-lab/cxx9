@@ -9,7 +9,7 @@
 
 #define EXIT_SUCCESS	0
 #define EXIT_FAILURE	1
-#define RAND_MAX	0x7fffffff
+#define RAND_MAX	0x7fff	/* libc's rand is lrand()&0x7fff */
 #define MB_CUR_MAX	4		/* UTFmax */
 
 extern "C" {
@@ -35,6 +35,14 @@ double	atof(const char*);
 int	atoi(const char*);
 long	atol(const char*);
 long long	atoll(const char*);
+/*
+ * The native strtol and friends saturate on overflow but leave errno
+ * alone; the ISO ones, which set ERANGE, are rt/strto.c's.
+ */
+#define strtol	__edg9_strtol
+#define strtoul	__edg9_strtoul
+#define strtoll	__edg9_strtoll
+#define strtoull	__edg9_strtoull
 double	strtod(const char*, char**);
 float	strtof(const char*, char**);
 long double	strtold(const char*, char**);

@@ -105,3 +105,10 @@ int __builtin_clzll(uvlong x) { return clz64(x, 8*sizeof x); }
 int __builtin_ctz(uint x) { return ctz64(x, 8*sizeof x); }
 int __builtin_ctzl(ulong x) { return ctz64(x, 8*sizeof x); }
 int __builtin_ctzll(uvlong x) { return ctz64(x, 8*sizeof x); }
+
+double __builtin_ceil(double x) { return ceil(x); }
+float __builtin_ceilf(float x) { return ceil(x); }
+double __builtin_ceill(double x) { return ceil(x); }
+double __builtin_floor(double x) { return floor(x); }
+float __builtin_floorf(float x) { return floor(x); }
+double __builtin_floorl(double x) { return floor(x); }

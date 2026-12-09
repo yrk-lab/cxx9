@@ -6,6 +6,16 @@
 #define CLOCKS_PER_SEC	1000
 #define TIME_UTC	1
 
+/*
+ * The native libc has time, gmtime, localtime, asctime and ctime
+ * with other types (long, Tm); the ISO ones are rt/time.c's.
+ */
+#define time	__edg9_time
+#define gmtime	__edg9_gmtime
+#define localtime	__edg9_localtime
+#define asctime	__edg9_asctime
+#define ctime	__edg9_ctime
+
 extern "C" {
 typedef long	clock_t;
 typedef long long	time_t;
