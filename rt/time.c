@@ -57,7 +57,7 @@ fromtm(struct tm *t, Tm *p)
 	t->tm_hour = p->hour;
 	t->tm_mday = p->mday;
 	t->tm_mon = p->mon;
-	t->tm_year = p->year - 1900;
+	t->tm_year = p->year;	/* since 1900 in Tm too */
 	t->tm_wday = p->wday;
 	t->tm_yday = p->yday;
 	t->tm_isdst = 0;
