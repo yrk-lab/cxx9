@@ -21,5 +21,7 @@ int	isxdigit(int);
 int	tolower(int);
 int	toupper(int);
 }
+/* POSIX, for libc++'s default rune table */
+inline int isascii(int c) { return (c & ~0x7f) == 0; }
 
 #endif
