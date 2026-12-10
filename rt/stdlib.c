@@ -272,3 +272,13 @@ wcstombs(char *dst, int *src, usize n)
 		i += k;
 	}
 }
+
+/*
+ * libc++'s random_device (_LIBCPP_USING_ARC4_RANDOM): 32 bits from
+ * the kernel's /dev/random.
+ */
+u32int
+arc4random(void)
+{
+	return truerand();
+}
