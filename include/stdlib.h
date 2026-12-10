@@ -31,6 +31,7 @@ void	_Exit(int);
 void	quick_exit(int);
 char*	getenv(const char*);
 int	system(const char*);
+unsigned int	arc4random(void);	/* rt/stdlib.c: truerand(2) */
 double	atof(const char*);
 int	atoi(const char*);
 long	atol(const char*);
