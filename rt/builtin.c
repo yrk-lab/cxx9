@@ -170,3 +170,43 @@ __builtin_wmemchr(int *s, int c, usize n)
 {
 	return wmemchr(s, c, n);
 }
+
+/*
+ * The classification builtins that EDG declares itself when it does
+ * not fold them (long double is double)
+ */
+int
+__builtin_isnan(double x)
+{
+	return isNaN(x);
+}
+
+int
+__builtin_isnanf(float x)
+{
+	return isNaN(x);
+}
+
+int
+__builtin_isnanl(double x)
+{
+	return isNaN(x);
+}
+
+int
+__builtin_isinf(double x)
+{
+	return isInf(x, 0);
+}
+
+int
+__builtin_isinff(float x)
+{
+	return isInf(x, 0);
+}
+
+int
+__builtin_isinfl(double x)
+{
+	return isInf(x, 0);
+}
