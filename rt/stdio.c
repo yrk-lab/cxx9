@@ -638,6 +638,19 @@ ftell(FILE *f)
 	return tell(f);
 }
 
+/* fseek and ftell with a 64-bit offset (POSIX off_t) */
+int
+fseeko(FILE *f, vlong off, int whence)
+{
+	return seekto(f, off, whence);
+}
+
+vlong
+ftello(FILE *f)
+{
+	return tell(f);
+}
+
 void
 rewind(FILE *f)
 {

@@ -10,6 +10,9 @@
 
 #define _POSIX_VERSION	200809L
 #define _POSIX_TIMERS	200809L	/* clock_gettime (rt/time.c) */
+#define STDIN_FILENO	0
+#define STDOUT_FILENO	1
+#define STDERR_FILENO	2
 #define F_OK	0
 #define X_OK	1
 #define W_OK	2
@@ -18,6 +21,9 @@
 #define _PC_NAME_MAX	3
 #define _PC_PATH_MAX	4
 #define _SC_NPROCESSORS_ONLN	84
+#define _SC_PAGE_SIZE	30
+#define _SC_PAGESIZE	30
+#define _SC_PHYS_PAGES	85
 
 #define chdir	__edg9_chdir
 

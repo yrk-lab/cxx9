@@ -70,6 +70,8 @@ int	fgetpos(FILE*, fpos_t*);
 int	fseek(FILE*, long, int);
 int	fsetpos(FILE*, const fpos_t*);
 long	ftell(FILE*);
+int	fseeko(FILE*, long long, int);
+long long	ftello(FILE*);
 void	rewind(FILE*);
 void	clearerr(FILE*);
 int	feof(FILE*);
