@@ -36,6 +36,8 @@ enum
 
 	Recursive	= 1,	/* PTHREAD_MUTEX_RECURSIVE */
 	Nprocessors	= 84,	/* _SC_NPROCESSORS_ONLN */
+	Pagesize	= 30,	/* _SC_PAGE_SIZE */
+	Physpages	= 85,	/* _SC_PHYS_PAGES */
 };
 
 typedef struct Thread Thread;
@@ -496,12 +498,34 @@ sched_yield(void)
 }
 
 /* include/unistd.h: the processors, as $NPROC says */
+/* the machine's memory in pages, from /dev/swap's first line */
+static long
+physpages(void)
+{
+	char buf[128];
+	int fd, n;
+
+	fd = open("/dev/swap", OREAD);
+	if(fd < 0)
+		return -1;
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	buf[n] = 0;
+	return strtoull(buf, nil, 10) / 4096;
+}
+
 long
 sysconf(int name)
 {
 	char *s;
 	long n;
 
+	if(name == Pagesize)
+		return 4096;
+	if(name == Physpages)
+		return physpages();
 	if(name != Nprocessors)
 		return -1;
 	n = 1;
