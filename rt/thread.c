@@ -558,3 +558,16 @@ __cxa_guard_abort(uvlong *g)
 	((uchar*)g)[1] = 0;
 	unlock(&guardlk);
 }
+
+/*
+ * libc++'s thread.cpp makes ready, as a thread exits, the futures
+ * whose promise was set at that thread's exit (__assoc_sub_state::
+ * __make_ready, in future.cpp).  <future> needs exception_ptr, which
+ * EDG's runtime has not, so future.cpp is not built and no such
+ * promise can exist: this is never called.
+ */
+void
+_ZNSt3__117__assoc_sub_state12__make_readyEv(void*)
+{
+	abort();
+}
