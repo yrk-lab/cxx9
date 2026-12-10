@@ -210,3 +210,17 @@ __builtin_isinfl(double x)
 {
 	return isInf(x, 0);
 }
+
+int
+__builtin_isfinite(double x)
+{
+	return !isNaN(x) && !isInf(x, 0);
+}
+
+int
+__builtin_isnormal(double x)
+{
+	if(x < 0)
+		x = -x;
+	return __builtin_isfinite(x) && x >= 2.2250738585072014e-308;
+}
