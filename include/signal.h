@@ -18,7 +18,9 @@
 #define SIG_IGN	((void(*)(int))1)
 #define SIG_ERR	((void(*)(int))-1)
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef int	sig_atomic_t;
 void	(*signal(int, void(*)(int)))(int);
 int	raise(int);
@@ -44,6 +46,8 @@ int	sigaddset(sigset_t*, int);
 int	sigdelset(sigset_t*, int);
 int	sigprocmask(int, const sigset_t*, sigset_t*);
 int	sigaction(int, const struct sigaction*, struct sigaction*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

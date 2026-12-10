@@ -3,7 +3,9 @@
 #define __EDG9_WCTYPE_H
 #include <wchar.h>
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef unsigned long	wctype_t;
 typedef unsigned long	wctrans_t;
 int	iswalnum(wint_t);
@@ -24,6 +26,8 @@ wint_t	towlower(wint_t);
 wint_t	towupper(wint_t);
 wint_t	towctrans(wint_t, wctrans_t);
 wctrans_t	wctrans(const char*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

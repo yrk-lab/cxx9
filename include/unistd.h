@@ -27,7 +27,9 @@
 
 #define chdir	__edg9_chdir
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 int	access(const char*, int);
 long	sysconf(int);
 int	isatty(int);
@@ -43,6 +45,8 @@ ssize_t	readlink(const char*, char*, size_t);
 int	truncate(const char*, off_t);
 int	ftruncate(int, off_t);
 long	pathconf(const char*, int);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

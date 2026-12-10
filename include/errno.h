@@ -5,7 +5,10 @@
 #ifndef __EDG9_ERRNO_H
 #define __EDG9_ERRNO_H
 
-extern "C" int	*__errno(void);
+#ifdef __cplusplus
+extern "C"
+#endif
+int	*__errno(void);
 #define errno	(*__errno())
 
 #define EDOM	33

@@ -7,8 +7,12 @@
 #define __EDG9_SYS_SENDFILE_H
 #include <sys/types.h>
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 ssize_t	sendfile(int, int, off_t*, size_t);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

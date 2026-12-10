@@ -30,15 +30,24 @@
 /* not libc's: goken's Linux-hosted one has an openat */
 #define openat	__edg9_openat
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 int	__edg9_open(const char*, int, mode_t);
 int	openat(int, const char*, int, ...);
+#ifdef __cplusplus
 }
+#endif
 
+#ifdef __cplusplus
 inline int
 open(const char *name, int flags, mode_t mode = 0)
 {
 	return __edg9_open(name, flags, mode);
 }
+#else
+/* C: zlib and liblzma, which pass the mode */
+#define open	__edg9_open
+#endif
 
 #endif

@@ -5,7 +5,9 @@
 #ifndef __EDG9_CTYPE_H
 #define __EDG9_CTYPE_H
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 int	isalnum(int);
 int	isalpha(int);
 int	isblank(int);
@@ -20,8 +22,14 @@ int	isupper(int);
 int	isxdigit(int);
 int	tolower(int);
 int	toupper(int);
+#ifdef __cplusplus
 }
+#endif
 /* POSIX, for libc++'s default rune table */
+#ifdef __cplusplus
 inline int isascii(int c) { return (c & ~0x7f) == 0; }
+#else
+#define isascii(c)	(((c) & ~0x7f) == 0)
+#endif
 
 #endif

@@ -3,7 +3,9 @@
 #define __EDG9_STRING_H
 #include <stddef.h>
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 void*	memcpy(void*, const void*, usize);
 void*	memmove(void*, const void*, usize);
 void*	memset(void*, int, usize);
@@ -28,6 +30,8 @@ char*	strerror(int);
 char*	strsignal(int);
 int	strerror_r(int, char*, size_t);
 long	strlen(const char*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

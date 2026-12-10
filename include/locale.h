@@ -11,7 +11,9 @@
 #define LC_TIME	5
 #define LC_MESSAGES	6
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 struct lconv {
 	char	*decimal_point, *thousands_sep, *grouping;
 	char	*int_curr_symbol, *currency_symbol, *mon_decimal_point;
@@ -24,6 +26,8 @@ struct lconv {
 };
 char*	setlocale(int, const char*);
 struct lconv*	localeconv(void);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

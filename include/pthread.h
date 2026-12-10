@@ -15,7 +15,9 @@
 #define PTHREAD_COND_INITIALIZER	{{0}}
 #define PTHREAD_ONCE_INIT	{{0}}
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct __edg9_thread	*pthread_t;
 typedef unsigned int	pthread_key_t;
 typedef struct {
@@ -70,6 +72,8 @@ int	pthread_cond_signal(pthread_cond_t*);
 int	pthread_cond_broadcast(pthread_cond_t*);
 int	pthread_cond_wait(pthread_cond_t*, pthread_mutex_t*);
 int	pthread_cond_timedwait(pthread_cond_t*, pthread_mutex_t*, const struct timespec*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

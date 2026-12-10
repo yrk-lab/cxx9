@@ -47,7 +47,9 @@
 #define st_mtime	st_mtim.tv_sec
 #define st_ctime	st_ctim.tv_sec
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 struct stat {
 	dev_t	st_dev;
 	ino_t	st_ino;
@@ -69,6 +71,8 @@ int	fstat(int, struct stat*);
 int	mkdir(const char*, mode_t);
 int	chmod(const char*, mode_t);
 int	fchmod(int, mode_t);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

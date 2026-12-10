@@ -15,7 +15,9 @@
 #define WCHAR_MIN	(-2147483647-1)
 #define WCHAR_MAX	2147483647
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef unsigned int wint_t;
 size_t	mbrlen(const char*, size_t, mbstate_t*);
 size_t	mbrtowc(wchar_t*, const char*, size_t, mbstate_t*);
@@ -62,6 +64,8 @@ wchar_t*	wcschr(const wchar_t*, wchar_t);
 wchar_t*	wcsrchr(const wchar_t*, wchar_t);
 wchar_t*	wcspbrk(const wchar_t*, const wchar_t*);
 wchar_t*	wcsstr(const wchar_t*, const wchar_t*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif
