@@ -24,7 +24,11 @@
  *
  * onstack lays out launcher's frame as 6c and 8c pass arguments, on
  * the stack: the same layout serves 5c and 7c, which pass the first
- * argument in a register, as launcher takes no first argument.
+ * argument in a register, as launcher takes no first argument.  Where
+ * longjmp leaves the stack pointer differs: 6c's and 8c's return
+ * through the pc they put at j[JMPBUFSP], a word higher; 5c's set it
+ * to j[JMPBUFSP] and the pc in the link register.  LJSP, in words
+ * below the first argument, is the mkfile's for the objtype.
  */
 #include <u.h>
 #include <libc.h>
@@ -124,15 +128,15 @@ onstack(uchar *stk, ulong size, void (*f)(void*), void *arg)
 
 	/*
 	 * launcher's frame in words of a pointer's size: its arguments,
-	 * the first one's word, and under them the return pc's.  longjmp
-	 * puts the pc at j[JMPBUFSP] and returns to it, a word higher.
+	 * the first one's word, and under them the return pc's.  j[JMPBUFSP]
+	 * is LJSP words under the first argument's (above).
 	 */
 	tos = (uintptr*)&stk[size & ~7];
 	*--tos = (uintptr)arg;
 	*--tos = (uintptr)f;
 	*--tos = 0;
 	j[JMPBUFPC] = (uintptr)launcher + JMPBUFDPC;
-	j[JMPBUFSP] = (uintptr)tos - 2*sizeof(uintptr);
+	j[JMPBUFSP] = (uintptr)tos - LJSP*sizeof(uintptr);
 	longjmp(j, 1);
 }
 
