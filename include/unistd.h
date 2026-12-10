@@ -49,7 +49,8 @@ int	ftruncate(int, off_t);
 long	pathconf(const char*, int);
 /* the native ones (zlib) */
 long	read(int, void*, long);
-long	write(int, void*, long);
+long	write(int, const void*, long);
+int	pipe(int*);
 off_t	seek(int, off_t, int);
 #ifdef __cplusplus
 }
