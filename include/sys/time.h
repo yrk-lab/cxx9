@@ -6,13 +6,17 @@
 #define __EDG9_SYS_TIME_H
 #include <sys/types.h>
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 struct timeval {
 	time_t	tv_sec;
 	suseconds_t	tv_usec;
 };
 int	gettimeofday(struct timeval*, void*);
 int	utimes(const char*, const struct timeval*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

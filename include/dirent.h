@@ -15,7 +15,9 @@
 #define DT_LNK	10
 #define DT_SOCK	12
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct DIR DIR;
 struct dirent {
 	ino_t	d_ino;
@@ -26,6 +28,8 @@ DIR*	opendir(const char*);
 DIR*	fdopendir(int);
 struct dirent*	readdir(DIR*);
 int	closedir(DIR*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

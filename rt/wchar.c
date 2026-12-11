@@ -504,3 +504,68 @@ swprintf(int *s, usize n, int *fmt, ...)
 	va_end(ap);
 	return r;
 }
+
+/*
+ * Wide characters on a FILE, in UTF-8 (stdio.c's byte calls).  Only
+ * one byte can be pushed back, so ungetwc takes ASCII only.
+ */
+typedef struct FILE FILE;
+extern int fgetc(FILE*);
+extern int ungetc(int, FILE*);
+extern int fputc(int, FILE*);
+
+uint
+fgetwc(FILE *f)
+{
+	char b[UTFmax];
+	Rune r;
+	int c, n;
+
+	for(n = 0; n < UTFmax; n++){
+		c = fgetc(f);
+		if(c < 0)
+			return WEOF;
+		b[n] = c;
+		if(fullrune(b, n+1)){
+			chartorune(&r, b);
+			return r;
+		}
+	}
+	*__errno() = EILSEQ;
+	return WEOF;
+}
+
+uint
+getwc(FILE *f)
+{
+	return fgetwc(f);
+}
+
+uint
+ungetwc(uint c, FILE *f)
+{
+	if(c >= 0x80 || ungetc(c, f) < 0)
+		return WEOF;
+	return c;
+}
+
+uint
+fputwc(uint c, FILE *f)
+{
+	char b[UTFmax];
+	Rune r;
+	int i, n;
+
+	r = c;
+	n = runetochar(b, &r);
+	for(i = 0; i < n; i++)
+		if(fputc((uchar)b[i], f) < 0)
+			return WEOF;
+	return c;
+}
+
+uint
+putwc(uint c, FILE *f)
+{
+	return fputwc(c, f);
+}

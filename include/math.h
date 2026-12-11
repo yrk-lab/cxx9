@@ -21,7 +21,9 @@
 #define MATH_ERREXCEPT	2
 #define math_errhandling	MATH_ERRNO
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef float	float_t;
 typedef double	double_t;
 
@@ -196,7 +198,9 @@ long double	nexttowardl(long double, long double);
 double	fma(double, double, double);
 float	fmaf(float, float, float);
 long double	fmal(long double, long double, long double);
+#ifdef __cplusplus
 }
+#endif
 
 /* the classification macros, on the compiler's builtins */
 #define fpclassify(x)	__builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, x)

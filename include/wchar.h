@@ -15,7 +15,9 @@
 #define WCHAR_MIN	(-2147483647-1)
 #define WCHAR_MAX	2147483647
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef unsigned int wint_t;
 size_t	mbrlen(const char*, size_t, mbstate_t*);
 size_t	mbrtowc(wchar_t*, const char*, size_t, mbstate_t*);
@@ -23,7 +25,14 @@ size_t	wcrtomb(char*, wchar_t, mbstate_t*);
 int	mbsinit(const mbstate_t*);
 size_t	mbsrtowcs(wchar_t*, const char**, size_t, mbstate_t*);
 size_t	wcsrtombs(char*, const wchar_t**, size_t, mbstate_t*);
+size_t	mbsnrtowcs(wchar_t*, const char**, size_t, size_t, mbstate_t*);
+size_t	wcsnrtombs(char*, const wchar_t**, size_t, size_t, mbstate_t*);
 wint_t	btowc(int);
+wint_t	fgetwc(struct FILE*);
+wint_t	getwc(struct FILE*);
+wint_t	ungetwc(wint_t, struct FILE*);
+wint_t	fputwc(wchar_t, struct FILE*);
+wint_t	putwc(wchar_t, struct FILE*);
 int	wctob(wint_t);
 size_t	wcslen(const wchar_t*);
 wchar_t*	wmemcpy(wchar_t*, const wchar_t*, size_t);
@@ -55,6 +64,8 @@ wchar_t*	wcschr(const wchar_t*, wchar_t);
 wchar_t*	wcsrchr(const wchar_t*, wchar_t);
 wchar_t*	wcspbrk(const wchar_t*, const wchar_t*);
 wchar_t*	wcsstr(const wchar_t*, const wchar_t*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

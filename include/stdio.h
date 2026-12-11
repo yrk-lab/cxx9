@@ -20,7 +20,9 @@
 #define _IOLBF	1
 #define _IONBF	2
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct FILE FILE;
 typedef vlong fpos_t;
 extern FILE	*stdin;
@@ -51,6 +53,7 @@ int	vfscanf(FILE*, const char*, va_list);
 int	vprintf(const char*, va_list);
 int	vscanf(const char*, va_list);
 int	vsnprintf(char*, size_t, const char*, va_list);
+int	vasprintf(char**, const char*, va_list);
 int	vsprintf(char*, const char*, va_list);
 int	vsscanf(const char*, const char*, va_list);
 int	fgetc(FILE*);
@@ -69,17 +72,22 @@ int	fgetpos(FILE*, fpos_t*);
 int	fseek(FILE*, long, int);
 int	fsetpos(FILE*, const fpos_t*);
 long	ftell(FILE*);
+int	fseeko(FILE*, long long, int);
+long long	ftello(FILE*);
 void	rewind(FILE*);
 void	clearerr(FILE*);
 int	feof(FILE*);
 int	ferror(FILE*);
 void	perror(const char*);
+#ifdef __cplusplus
 }
+#endif
 
 /*
  * remove and rename set errno, which <filesystem> reads.  Functions,
  * not macros: a macro would rename list's remove member as well.
  */
+#ifdef __cplusplus
 inline int
 remove(const char *name)
 {
@@ -91,5 +99,9 @@ rename(const char *old, const char *name)
 {
 	return __edg9_rename(old, name);
 }
+#else
+#define remove	__edg9_remove
+#define rename	__edg9_rename
+#endif
 
 #endif

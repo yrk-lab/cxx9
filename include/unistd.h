@@ -10,6 +10,9 @@
 
 #define _POSIX_VERSION	200809L
 #define _POSIX_TIMERS	200809L	/* clock_gettime (rt/time.c) */
+#define STDIN_FILENO	0
+#define STDOUT_FILENO	1
+#define STDERR_FILENO	2
 #define F_OK	0
 #define X_OK	1
 #define W_OK	2
@@ -18,10 +21,17 @@
 #define _PC_NAME_MAX	3
 #define _PC_PATH_MAX	4
 #define _SC_NPROCESSORS_ONLN	84
+#define _SC_PAGE_SIZE	30
+#define _SC_PAGESIZE	30
+#define _SC_PHYS_PAGES	85
 
 #define chdir	__edg9_chdir
+/* Plan 9 names it seek */
+#define lseek	seek
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 int	access(const char*, int);
 long	sysconf(int);
 int	isatty(int);
@@ -37,6 +47,13 @@ ssize_t	readlink(const char*, char*, size_t);
 int	truncate(const char*, off_t);
 int	ftruncate(int, off_t);
 long	pathconf(const char*, int);
+/* the native ones (zlib) */
+long	read(int, void*, long);
+long	write(int, const void*, long);
+int	pipe(int*);
+off_t	seek(int, off_t, int);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

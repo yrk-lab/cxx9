@@ -5,7 +5,9 @@
 #define FE_TONEAREST	0
 #define FE_ALL_EXCEPT	0
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef unsigned long	fenv_t;
 typedef unsigned long	fexcept_t;
 int	feclearexcept(int);
@@ -19,6 +21,8 @@ int	fegetenv(fenv_t*);
 int	feholdexcept(fenv_t*);
 int	fesetenv(const fenv_t*);
 int	feupdateenv(const fenv_t*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

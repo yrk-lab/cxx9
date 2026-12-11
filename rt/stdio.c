@@ -638,6 +638,19 @@ ftell(FILE *f)
 	return tell(f);
 }
 
+/* fseek and ftell with a 64-bit offset (POSIX off_t) */
+int
+fseeko(FILE *f, vlong off, int whence)
+{
+	return seekto(f, off, whence);
+}
+
+vlong
+ftello(FILE *f)
+{
+	return tell(f);
+}
+
 void
 rewind(FILE *f)
 {
@@ -1592,6 +1605,26 @@ int
 vsprintf(char *s, char *fmt, va_list ap)
 {
 	return vsnprintf(s, 0x7FFFFFFF, fmt, ap);
+}
+
+/* the formatted string in memory from malloc (GNU, BSD) */
+int
+vasprintf(char **sp, char *fmt, va_list ap)
+{
+	va_list aq;
+	char *s;
+	int n;
+
+	aq = ap;	/* a va_list is a pointer here */
+	n = vsnprintf(nil, 0, fmt, aq);
+	if(n < 0)
+		return -1;
+	s = malloc(n+1);
+	if(s == nil)
+		return -1;
+	vsnprintf(s, n+1, fmt, ap);
+	*sp = s;
+	return n;
 }
 
 int

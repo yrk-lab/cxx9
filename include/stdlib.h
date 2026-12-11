@@ -12,7 +12,9 @@
 #define RAND_MAX	0x7fff	/* libc's rand is lrand()&0x7fff */
 #define MB_CUR_MAX	4		/* UTFmax */
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;
@@ -68,6 +70,8 @@ size_t	mbstowcs(wchar_t*, const char*, size_t);
 size_t	wcstombs(char*, const wchar_t*, size_t);
 char*	realpath(const char*, char*);	/* POSIX, rt/posix.c */
 int	mkstemp(char*);	/* POSIX (rt/posix.c) */
+#ifdef __cplusplus
 }
+#endif
 
 #endif

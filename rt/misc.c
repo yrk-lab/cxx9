@@ -394,6 +394,91 @@ wcsrtombs(char *dst, int **src, usize len, Mbstate *ps)
 	}
 }
 
+/* mbsrtowcs reading at most nms bytes of src (POSIX 2008) */
+usize
+mbsnrtowcs(int *dst, char **src, usize nms, usize len, Mbstate *ps)
+{
+	static Mbstate state;
+	char *s, *e;
+	usize i, k;
+	int wc;
+
+	if(ps == nil)
+		ps = &state;
+	s = *src;
+	e = s + nms;
+	for(i = 0; dst == nil || i < len; i++){
+		if(s >= e)
+			break;
+		k = mbrtowc(&wc, s, e - s, ps);
+		if(k == (usize)-2)
+			break;
+		if(k == (usize)-1){
+			if(dst != nil)
+				*src = s;
+			*__errno() = EILSEQ;
+			return (usize)-1;
+		}
+		if(k == 0){
+			if(dst != nil){
+				dst[i] = 0;
+				*src = nil;
+			}
+			return i;
+		}
+		if(dst != nil)
+			dst[i] = wc;
+		s += k;
+	}
+	if(dst != nil)
+		*src = s;
+	return i;
+}
+
+/* wcsrtombs converting at most nwc wide characters of src */
+usize
+wcsnrtombs(char *dst, int **src, usize nwc, usize len, Mbstate *ps)
+{
+	char b[UTFmax];
+	int *p, *e;
+	usize n, k;
+
+	USED(ps);
+	n = 0;
+	e = *src + nwc;
+	for(p = *src; p < e; p++){
+		if(*p == 0){
+			if(dst != nil){
+				if(n >= len){
+					*src = p;
+					return n;
+				}
+				dst[n] = 0;
+				*src = nil;
+			}
+			return n;
+		}
+		k = wcrtomb(b, *p, nil);
+		if(k == (usize)-1){
+			if(dst != nil)
+				*src = p;
+			*__errno() = EILSEQ;
+			return k;
+		}
+		if(dst != nil){
+			if(n+k > len){
+				*src = p;
+				return n;
+			}
+			memmove(dst+n, b, k);
+		}
+		n += k;
+	}
+	if(dst != nil)
+		*src = p;
+	return n;
+}
+
 uint
 btowc(int c)
 {

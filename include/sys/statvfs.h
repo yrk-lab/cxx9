@@ -9,7 +9,9 @@
 #define ST_RDONLY	1
 #define ST_NOSUID	2
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 struct statvfs {
 	unsigned long	f_bsize;
 	unsigned long	f_frsize;
@@ -24,6 +26,8 @@ struct statvfs {
 	unsigned long	f_namemax;
 };
 int	statvfs(const char*, struct statvfs*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

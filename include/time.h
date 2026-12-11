@@ -19,7 +19,9 @@
 #define asctime	__edg9_asctime
 #define ctime	__edg9_ctime
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef long	clock_t;
 typedef long long	time_t;
 typedef int	clockid_t;
@@ -43,6 +45,8 @@ char*	ctime(const time_t*);
 struct tm*	gmtime(const time_t*);
 struct tm*	localtime(const time_t*);
 size_t	strftime(char*, size_t, const char*, const struct tm*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

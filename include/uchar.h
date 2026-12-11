@@ -3,7 +3,9 @@
 #define __EDG9_UCHAR_H
 #include <stddef.h>
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct {
 	int	n;		/* bytes held */
 	char	b[4];		/* UTFmax */
@@ -13,6 +15,8 @@ size_t	mbrtoc16(char16_t*, const char*, size_t, mbstate_t*);
 size_t	c16rtomb(char*, char16_t, mbstate_t*);
 size_t	mbrtoc32(char32_t*, const char*, size_t, mbstate_t*);
 size_t	c32rtomb(char*, char32_t, mbstate_t*);
+#ifdef __cplusplus
 }
+#endif
 
 #endif

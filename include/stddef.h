@@ -12,7 +12,12 @@ typedef intptr ptrdiff_t;
 /* the strictest alignment: 8 on 64-bit, 4 on 32-bit */
 typedef struct { long long __ll; double __d; } max_align_t;
 
+#ifndef __cplusplus
+typedef int wchar_t;	/* a Rune's width, as in C++ */
+#define NULL ((void*)0)
+#else
 #define NULL 0
+#endif
 #define offsetof(t, m) ((size_t)__INTADDR__(&(((t*)0)->m)))
 
 #endif

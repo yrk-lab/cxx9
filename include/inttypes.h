@@ -88,12 +88,16 @@
 #define PRIxPTR	__UINTPTR_FMTx__
 #define PRIXPTR	__UINTPTR_FMTX__
 
+#ifdef __cplusplus
 extern "C" {
+#endif
 typedef struct { intmax_t quot, rem; } imaxdiv_t;
 intmax_t	imaxabs(intmax_t);
 imaxdiv_t	imaxdiv(intmax_t, intmax_t);
 intmax_t	strtoimax(const char*, char**, int);
 uintmax_t	strtoumax(const char*, char**, int);
+#ifdef __cplusplus
 }
+#endif
 
 #endif
