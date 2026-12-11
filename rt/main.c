@@ -29,5 +29,12 @@ main(int ac, char *av[])
 {
 	argc = ac;
 	argv = av;
+	/*
+	 * IEEE default, which C and C++ assume: an invalid operation, a
+	 * division by zero or an overflow gives a NaN or an infinity and
+	 * goes on; Plan 9 starts a program with them trapping.  Threads
+	 * take main's setting (proc.c).
+	 */
+	setfcr(getfcr() & ~(FPINVAL|FPZDIV|FPOVFL|FPUNFL|FPINEX));
 	__edg9_runmain(cxxmain, nil);
 }
