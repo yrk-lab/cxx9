@@ -20,7 +20,10 @@
  * process's private stack has, a copy of its forker's.
  *
  * When the program exits, the other processes are killed
- * (__edg9_killkin, an atexit function of main's).
+ * (__edg9_killkin): first thing in exit and _Exit (exit.c,
+ * stdlib.c), before the static destructors, which could wait for a
+ * thread or crash under one still running; and as an atexit function
+ * of main's, for a program that calls exits.
  *
  * onstack lays out launcher's frame as 6c and 8c pass arguments, on
  * the stack: the same layout serves 5c and 7c, which pass the first
@@ -69,7 +72,7 @@ static int	pids[Nprocs];	/* the processes forked here */
 static int	mainpid;
 static Lock	pidlk;
 
-/* kill the program's other processes; an atexit function */
+/* kill the program's other processes, once each */
 void
 __edg9_killkin(void)
 {
@@ -78,8 +81,10 @@ __edg9_killkin(void)
 	me = getpid();
 	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
-		if(pids[i] != 0 && pids[i] != me)
+		if(pids[i] != 0 && pids[i] != me){
 			postnote(PNPROC, pids[i], "kill");
+			pids[i] = 0;
+		}
 	if(mainpid != me)
 		postnote(PNPROC, mainpid, "kill");
 	unlock(&pidlk);

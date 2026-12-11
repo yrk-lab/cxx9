@@ -108,11 +108,14 @@ bsearch(void *key, void *base, usize n, usize size, int (*cmp)(void*, void*))
 	return nil;
 }
 
+extern void	__edg9_killkin(void);	/* proc.c */
+
 void
 _Exit(int status)
 {
 	char buf[16];
 
+	__edg9_killkin();
 	if(status == 0)
 		_exits(nil);
 	snprint(buf, sizeof buf, "%d", status);
