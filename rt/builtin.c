@@ -113,6 +113,21 @@ double __builtin_floor(double x) { return floor(x); }
 float __builtin_floorf(float x) { return floor(x); }
 double __builtin_floorl(double x) { return floor(x); }
 
+/* over rt/math.c */
+extern double trunc(double), round(double);
+float __builtin_fabsf(float x) { return fabs(x); }
+float __builtin_fmodf(float x, float y) { return fmod(x, y); }
+float __builtin_powf(float x, float y) { return pow(x, y); }
+float __builtin_atan2f(float y, float x) { return atan2(y, x); }
+double __builtin_trunc(double x) { return trunc(x); }
+double __builtin_round(double x) { return round(x); }
+
+char*
+__builtin_strstr(char *s, char *t)
+{
+	return strstr(s, t);
+}
+
 /* the wide ones, over rt/misc.c and rt/wchar.c; wchar_t is an int */
 extern usize wcslen(int*);
 extern int wcscmp(int*, int*);
