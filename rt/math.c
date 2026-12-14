@@ -616,3 +616,9 @@ vlong llroundl(double x) { return round(x); }
 double remquol(double x, double y, int *q) { return remquo(x, y, q); }
 double nanl(char*) { return NaN(); }
 double fmal(double x, double y, double z) { return x*y + z; }
+
+/* infinity and NaN for cpfe's generated code, which declares them
+   double (edg/patch/zz-ottd-inf.diff): Plan 9's compilers make
+   neither as constants (6c traps folding an overflow) */
+uvlong	__edg9_inf = 0x7ff0000000000000ULL;
+uvlong	__edg9_nan = 0x7ff8000000000000ULL;
