@@ -1,0 +1,95 @@
+# cxx9
+
+The C library under C++ on Plan 9: what ISO C, POSIX threads and the
+rest of POSIX that C++ programs and libc++ call have and Plan 9's libc
+has not, over that libc, not APE.  Three ways to compile C++ for
+Plan 9 use one copy of it:
+
+- EDG's front end, which translates C++ to C (edg9);
+- clang, whose objects link with 6c's (the llvm-project fork, branch
+  plan9, plan9/interop.md);
+- clang and llvm-cbe, by way of C (ottd-p9).  It still has a runtime
+  of its own and is to move here.
+
+libc++ itself is not here.  It is in two branches of the llvm-project
+fork: plan9 has version 23, for clang, and plan9-libcxx17 version 17,
+for EDG.  This library knows of neither.
+
+## Layout
+
+    include/      the C headers, for every front end
+    rt/           the library, in Plan 9 C; rt/cxx.h is what it and
+                  a front end's part know of each other
+    edg/          EDG's part: headers (edg/include), entry points,
+                  atomics and compiler builtins, a thread's
+                  exception state
+    clang/        clang's part: headers (clang/include), the entry
+                  point, throwing, atexit, and the scripts c++l and
+                  clang++
+    files.mk      the lists of sources, for the mkfiles of who
+                  builds them
+    test/         tests of what C++'s own tests don't reach
+
+A front end's include directory is searched before include, and both
+before the system's.  They hold the headers the two compilers need
+different: 6c takes no asm names, so EDG's map a name that libc has
+with other behaviour by a macro, and clang's by an asm name.
+
+## Building
+
+Each user builds the library itself, from files.mk's lists: edg9's
+plan9/mkfile, and plan9/cxx/mkfile (on Plan 9) or
+plan9/build-kencc-cxx.sh (elsewhere) in the llvm-project fork.  Each
+names the revision of this repository it was tested with, edg9 in
+conf/cxx9rev and the fork in plan9/cxx/cxx9rev.  A change here that
+breaks one of them changes both.
+
+rt/*.c and edg/*.c compile with 5c, 6c, 7c and 8c, on 9front and on
+the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c.
+7c's has been compiled, not run.
+edg/atomic.c needs cc's -p.
+
+## Names
+
+What the library defines beside the standard's names begins with
+__cxx_.  EDG's generated C uses three of them, __cxx_tls, __cxx_inf
+and __cxx_nan, so a cpfe goes with a revision of this: one built
+before cxx9 puts out __edg9_tls and does not link with it.
+
+## Threads
+
+A thread is a process that shares memory (rfork).  Its stack comes
+from malloc, 4 MB unless pthread_attr_setstacksize says otherwise, as
+a process's own is private to it and C++ hands objects on its stack to
+other threads; main runs on one of 16 MB for the same reason.  The
+memory of a stack is used only as it is touched.  There is no guard
+below it.
+
+pthread_getattr_np gives a thread's stack and size, and
+pthread_gettid_np its process, which /proc/n/ctl can stop.
+Semaphores (semaphore.h) are the kernel's.
+
+A program of libthread's works too: its entry is threadmain, and
+std::thread's processes come from proccreate.  _cxxlt (rt/cxx.h) is
+what then differs.
+
+## Tests
+
+On Plan 9:
+
+    cd test
+    mk test                 # with 6c, as EDG's C is compiled
+    mk 'SYS=9legacy' test   # on the 4th edition
+    mk 'cxx=clang' test     # with clang and its installed runtime
+
+The C++ tests are with the front ends: edg9's test and libcxx/test,
+and plan9/test/kencc/cxx.rc in the llvm-project fork.
+
+## Not there
+
+- poll and select: nothing here waits for several files at once.
+- Locales other than "C".
+- Process-wide getrusage: a thread is a process, and it gives the
+  calling one's.
+- On the 4th edition's amd64, usize is 32 bits, so size_t is, and
+  edg9's w1_wide test stops with a fault there.

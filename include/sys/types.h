@@ -7,7 +7,7 @@
 #define __CXX_SYS_TYPES_H
 #include <stddef.h>
 
-typedef __INTPTR_TYPE__	ssize_t;
+typedef ptrdiff_t	ssize_t;
 typedef long long	off_t;
 typedef long long	time_t;
 typedef long	suseconds_t;

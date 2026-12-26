@@ -1,0 +1,26 @@
+# The C layer's own tests; libc++'s and the C++ ones are with each front
+# end (edg9's libcxx/test, llvm-project's plan9/test).
+#	mk test			# as EDG's C is built
+#	mk 'cxx=clang' test
+#	mk 'SYS=9legacy' test
+
+</$objtype/mkfile
+
+cxx=edg
+SYS=9front
+TESTS=threads
+
+<../files.mk
+
+default:V: all
+
+<$cxx.mk
+
+all:V: $PROGS
+
+test:V: $PROGS
+	for(t in $prereq)
+		./$t
+
+clean:V:
+	rm -f *.[$OS] [$OS].* lt.* *.a[$OS]
