@@ -1,6 +1,6 @@
 /* ISO C signal.h: Plan 9 has notes; only the names exist here */
-#ifndef __EDG9_SIGNAL_H
-#define __EDG9_SIGNAL_H
+#ifndef __CXX_SIGNAL_H
+#define __CXX_SIGNAL_H
 
 #define SIGHUP	1
 #define SIGQUIT	3

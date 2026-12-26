@@ -7,12 +7,14 @@
  */
 #include <u.h>
 #include <libc.h>
+#include "cxx.h"
 
 /* EDG's __call_ctors (static_init.c) has C++ linkage */
 extern void	_Z12__call_ctorsv(void);
 extern int	__cxxmain(int, char**);
 extern void	exit(int);
-extern void	__edg9_runmain(void (*)(void*), void*);
+
+Libthread	*_cxxlt;		/* not libthread's: threadmain.c */
 
 static int	argc;
 static char	**argv;
@@ -36,5 +38,5 @@ main(int ac, char *av[])
 	 * take main's setting (proc.c).
 	 */
 	setfcr(getfcr() & ~(FPINVAL|FPZDIV|FPOVFL|FPUNFL|FPINEX));
-	__edg9_runmain(cxxmain, nil);
+	__cxx_runmain(cxxmain, nil);
 }

@@ -3,11 +3,11 @@
  * long is 32 bits on every Plan 9 target: sizes, offsets, inode
  * numbers and times are 64, ssize_t is as wide as a pointer.
  */
-#ifndef __EDG9_SYS_TYPES_H
-#define __EDG9_SYS_TYPES_H
+#ifndef __CXX_SYS_TYPES_H
+#define __CXX_SYS_TYPES_H
 #include <stddef.h>
 
-typedef intptr	ssize_t;
+typedef __INTPTR_TYPE__	ssize_t;
 typedef long long	off_t;
 typedef long long	time_t;
 typedef long	suseconds_t;

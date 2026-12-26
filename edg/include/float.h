@@ -1,6 +1,6 @@
 /* ISO C float.h from the target's predefined macros (edg/base) */
-#ifndef __EDG9_FLOAT_H
-#define __EDG9_FLOAT_H
+#ifndef __CXX_FLOAT_H
+#define __CXX_FLOAT_H
 
 #define FLT_RADIX	__FLT_RADIX__
 #define FLT_ROUNDS	1

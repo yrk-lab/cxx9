@@ -5,8 +5,8 @@
  * conversions and swprintf (rt/misc.c, rt/wchar.c).  wchar_t is a
  * 32-bit int, as a Rune.
  */
-#ifndef __EDG9_WCHAR_H
-#define __EDG9_WCHAR_H
+#ifndef __CXX_WCHAR_H
+#define __CXX_WCHAR_H
 #include <stddef.h>
 #include <uchar.h>
 #include <stdarg.h>
@@ -19,6 +19,7 @@
 extern "C" {
 #endif
 typedef unsigned int wint_t;
+struct tm;
 size_t	mbrlen(const char*, size_t, mbstate_t*);
 size_t	mbrtowc(wchar_t*, const char*, size_t, mbstate_t*);
 size_t	wcrtomb(char*, wchar_t, mbstate_t*);

@@ -1,6 +1,6 @@
 /* ISO C uchar.h: mbstate_t and the UTF-16/32 conversions (rt/) */
-#ifndef __EDG9_UCHAR_H
-#define __EDG9_UCHAR_H
+#ifndef __CXX_UCHAR_H
+#define __CXX_UCHAR_H
 #include <stddef.h>
 
 #ifdef __cplusplus

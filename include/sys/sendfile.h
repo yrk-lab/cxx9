@@ -3,8 +3,8 @@
  * takes it when this header exists; otherwise it uses fstream,
  * which needs the localization this libc++ is built without.
  */
-#ifndef __EDG9_SYS_SENDFILE_H
-#define __EDG9_SYS_SENDFILE_H
+#ifndef __CXX_SYS_SENDFILE_H
+#define __CXX_SYS_SENDFILE_H
 #include <sys/types.h>
 
 #ifdef __cplusplus

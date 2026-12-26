@@ -1,10 +1,9 @@
 /*
  * ISO C stdlib.h over the native libc.  Where libc has the function
- * the declaration is libc's (malloc takes a ulong); the rest are in
- * rt/.
+ * the declaration is libc's; the rest are in rt/.
  */
-#ifndef __EDG9_STDLIB_H
-#define __EDG9_STDLIB_H
+#ifndef __CXX_STDLIB_H
+#define __CXX_STDLIB_H
 #include <stddef.h>
 
 #define EXIT_SUCCESS	0
@@ -19,18 +18,18 @@ typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;
 
-void*	malloc(ulong);
-void*	calloc(ulong, ulong);
-void*	realloc(void*, ulong);
+void*	malloc(size_t) __asm__("__cxx_malloc");
+void*	calloc(size_t, size_t) __asm__("__cxx_calloc");
+void*	realloc(void*, size_t) __asm__("__cxx_realloc");
 void	free(void*);
 void*	aligned_alloc(size_t, size_t);
 int	posix_memalign(void**, size_t, size_t);	/* rt/memalign.c */
-void	abort(void);
+__attribute__((__noreturn__)) void	abort(void);
 int	atexit(void(*)(void));
 int	at_quick_exit(void(*)(void));
-void	exit(int);		/* rt/exit.c */
-void	_Exit(int);
-void	quick_exit(int);
+__attribute__((__noreturn__)) void	exit(int);		/* rt/exit.c */
+__attribute__((__noreturn__)) void	_Exit(int);
+__attribute__((__noreturn__)) void	quick_exit(int);
 char*	getenv(const char*);
 int	system(const char*);
 unsigned int	arc4random(void);	/* rt/stdlib.c: truerand(2) */
@@ -40,19 +39,16 @@ long	atol(const char*);
 long long	atoll(const char*);
 /*
  * The native strtol and friends saturate on overflow but leave errno
- * alone; the ISO ones, which set ERANGE, are rt/strto.c's.
+ * alone; the ISO ones, which set ERANGE, are rt/strto.c's.  The native
+ * malloc's size is 32 bits: rt/memalign.c's refuse a larger one.
  */
-#define strtol	__edg9_strtol
-#define strtoul	__edg9_strtoul
-#define strtoll	__edg9_strtoll
-#define strtoull	__edg9_strtoull
 double	strtod(const char*, char**);
 float	strtof(const char*, char**);
 long double	strtold(const char*, char**);
-long	strtol(const char*, char**, int);
-long long	strtoll(const char*, char**, int);
-unsigned long	strtoul(const char*, char**, int);
-unsigned long long	strtoull(const char*, char**, int);
+long	strtol(const char*, char**, int) __asm__("__cxx_strtol");
+long long	strtoll(const char*, char**, int) __asm__("__cxx_strtoll");
+unsigned long	strtoul(const char*, char**, int) __asm__("__cxx_strtoul");
+unsigned long long	strtoull(const char*, char**, int) __asm__("__cxx_strtoull");
 int	rand(void);
 void	srand(unsigned);
 void*	bsearch(const void*, const void*, size_t, size_t, int(*)(const void*, const void*));

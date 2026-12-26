@@ -1,6 +1,6 @@
 /* ISO C wctype.h: Unicode classes and case, over libc's rune functions (rt/wchar.c) */
-#ifndef __EDG9_WCTYPE_H
-#define __EDG9_WCTYPE_H
+#ifndef __CXX_WCTYPE_H
+#define __CXX_WCTYPE_H
 #include <wchar.h>
 
 #ifdef __cplusplus

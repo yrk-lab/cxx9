@@ -2,8 +2,8 @@
  * POSIX dirent.h over dirread (rt/posix.c).  There are no "." and
  * ".." entries; d_type is DT_DIR or DT_REG.
  */
-#ifndef __EDG9_DIRENT_H
-#define __EDG9_DIRENT_H
+#ifndef __CXX_DIRENT_H
+#define __CXX_DIRENT_H
 #include <sys/types.h>
 
 #define DT_UNKNOWN	0

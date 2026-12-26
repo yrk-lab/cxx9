@@ -11,10 +11,10 @@
 #include <libc.h>
 
 extern int *__errno(void);
-extern vlong __edg9_strtoll(char*, char**, int);
-extern uvlong __edg9_strtoull(char*, char**, int);
-extern long __edg9_strtol(char*, char**, int);
-extern ulong __edg9_strtoul(char*, char**, int);
+extern vlong __cxx_strtoll(char*, char**, int);
+extern uvlong __cxx_strtoull(char*, char**, int);
+extern long __cxx_strtol(char*, char**, int);
+extern ulong __cxx_strtoul(char*, char**, int);
 extern int vsnprintf(char*, usize, char*, va_list);
 
 #define WEOF	((uint)-1)
@@ -417,10 +417,10 @@ name(int *s, int **e, int base)\
 	return v;\
 }
 
-WCSTO(wcstol, long, __edg9_strtol)
-WCSTO(wcstoul, ulong, __edg9_strtoul)
-WCSTO(wcstoll, vlong, __edg9_strtoll)
-WCSTO(wcstoull, uvlong, __edg9_strtoull)
+WCSTO(wcstol, long, __cxx_strtol)
+WCSTO(wcstoul, ulong, __cxx_strtoul)
+WCSTO(wcstoll, vlong, __cxx_strtoll)
+WCSTO(wcstoull, uvlong, __cxx_strtoull)
 
 double
 wcstod(int *s, int **e)

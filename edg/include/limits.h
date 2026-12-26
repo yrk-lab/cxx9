@@ -3,8 +3,8 @@
  * predefines for the target in clang mode (edg/base), so each
  * architecture gets its own without a conditional here.
  */
-#ifndef __EDG9_LIMITS_H
-#define __EDG9_LIMITS_H
+#ifndef __CXX_LIMITS_H
+#define __CXX_LIMITS_H
 
 #define CHAR_BIT	__CHAR_BIT__
 #define MB_LEN_MAX	4		/* UTFmax */

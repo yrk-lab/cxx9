@@ -6,7 +6,7 @@
 #include <libc.h>
 
 Tm*
-__edg9_tm(Tm *p, vlong t, int local)
+__cxx_tm(Tm *p, vlong t, int local)
 {
 	static Tzone *tz;
 	static int loaded;

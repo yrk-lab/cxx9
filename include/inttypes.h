@@ -1,6 +1,6 @@
 /* ISO C inttypes.h: the formats come from the target's macros */
-#ifndef __EDG9_INTTYPES_H
-#define __EDG9_INTTYPES_H
+#ifndef __CXX_INTTYPES_H
+#define __CXX_INTTYPES_H
 #include <stdint.h>
 
 #define PRId8	__INT8_FMTd__

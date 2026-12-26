@@ -1,12 +1,12 @@
 /*
  * POSIX sys/stat.h over Plan 9's Dir (rt/posix.c).  The native libc
- * has stat and fstat with other types, so these are __edg9_stat and
- * __edg9_fstat, and struct stat is struct __edg9_stat with them.
+ * has stat and fstat with other types; these are __cxx_stat and
+ * __cxx_fstat.
  * Plan 9 has no symbolic links (lstat is stat), and owners are
  * names, not numbers (st_uid and st_gid are 0).
  */
-#ifndef __EDG9_SYS_STAT_H
-#define __EDG9_SYS_STAT_H
+#ifndef __CXX_SYS_STAT_H
+#define __CXX_SYS_STAT_H
 #include <sys/types.h>
 #include <time.h>
 
@@ -41,8 +41,6 @@
 #define S_ISLNK(m)	(((m)&S_IFMT) == S_IFLNK)
 #define S_ISSOCK(m)	(((m)&S_IFMT) == S_IFSOCK)
 
-#define stat	__edg9_stat
-#define fstat	__edg9_fstat
 #define st_atime	st_atim.tv_sec
 #define st_mtime	st_mtim.tv_sec
 #define st_ctime	st_ctim.tv_sec
@@ -65,9 +63,9 @@ struct stat {
 	gid_t	st_gid;
 	blksize_t	st_blksize;
 };
-int	stat(const char*, struct stat*);
+__CXX_OVER int	stat(const char*, struct stat*) __asm__("__cxx_stat");
 int	lstat(const char*, struct stat*);
-int	fstat(int, struct stat*);
+__CXX_OVER int	fstat(int, struct stat*) __asm__("__cxx_fstat");
 int	mkdir(const char*, mode_t);
 int	chmod(const char*, mode_t);
 int	fchmod(int, mode_t);

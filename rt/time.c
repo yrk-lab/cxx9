@@ -2,7 +2,7 @@
  * ISO C time.h over the native libc.  time_t is 64 bits and
  * struct tm is ISO's.  libc already has time, gmtime, localtime,
  * asctime and ctime with Plan 9's types (long, Tm*), so the ISO
- * ones are here as __edg9_time etc., for include/time.h to name;
+ * ones are here as __cxx_time etc., for include/time.h to name;
  * clock, difftime, mktime, strftime and timespec_get are ISO's.
  * Tm in UTC or the local zone comes from rt/tm$SYS.c.
  */
@@ -47,7 +47,7 @@ static char *month[] = {
 	"August", "September", "October", "November", "December",
 };
 
-extern Tm *__edg9_tm(Tm*, vlong, int);	/* rt/tm$SYS.c */
+extern Tm *__cxx_tm(Tm*, vlong, int);	/* rt/tm$SYS.c */
 
 static void
 fromtm(struct tm *t, Tm *p)
@@ -107,12 +107,12 @@ mktime(struct tm *t)
 	s = days(y, mon+1, 1) + t->tm_mday - 1;
 	s = s*86400 + (vlong)t->tm_hour*3600 + (vlong)t->tm_min*60 + t->tm_sec;
 	/* s is local; the zone's offset depends on the time */
-	__edg9_tm(&p, s, 1);
+	__cxx_tm(&p, s, 1);
 	u = s - p.tzoff;
-	__edg9_tm(&p, u, 1);
+	__cxx_tm(&p, u, 1);
 	if(s - p.tzoff != u){
 		u = s - p.tzoff;
-		__edg9_tm(&p, u, 1);
+		__cxx_tm(&p, u, 1);
 	}
 	fromtm(t, &p);
 	return u;
@@ -132,7 +132,7 @@ timespec_get(Timespec *ts, int base)
 }
 
 vlong
-__edg9_time(vlong *tp)
+__cxx_time(vlong *tp)
 {
 	vlong t;
 
@@ -143,29 +143,29 @@ __edg9_time(vlong *tp)
 }
 
 struct tm*
-__edg9_gmtime(vlong *tp)
+__cxx_gmtime(vlong *tp)
 {
 	static struct tm t;
 	Tm p;
 
-	__edg9_tm(&p, *tp, 0);
+	__cxx_tm(&p, *tp, 0);
 	fromtm(&t, &p);
 	return &t;
 }
 
 struct tm*
-__edg9_localtime(vlong *tp)
+__cxx_localtime(vlong *tp)
 {
 	static struct tm t;
 	Tm p;
 
-	__edg9_tm(&p, *tp, 1);
+	__cxx_tm(&p, *tp, 1);
 	fromtm(&t, &p);
 	return &t;
 }
 
 char*
-__edg9_asctime(struct tm *t)
+__cxx_asctime(struct tm *t)
 {
 	static char buf[64];
 
@@ -176,9 +176,9 @@ __edg9_asctime(struct tm *t)
 }
 
 char*
-__edg9_ctime(vlong *tp)
+__cxx_ctime(vlong *tp)
 {
-	return __edg9_asctime(__edg9_localtime(tp));
+	return __cxx_asctime(__cxx_localtime(tp));
 }
 
 /*

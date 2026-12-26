@@ -3,8 +3,8 @@
  * predefined macros (edg/base): intptr_t is u.h's intptr and
  * int64_t is vlong on every architecture.
  */
-#ifndef __EDG9_STDINT_H
-#define __EDG9_STDINT_H
+#ifndef __CXX_STDINT_H
+#define __CXX_STDINT_H
 
 typedef __INT8_TYPE__ int8_t;
 typedef __UINT8_TYPE__ uint8_t;

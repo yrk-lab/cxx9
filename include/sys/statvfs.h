@@ -2,8 +2,8 @@
  * POSIX sys/statvfs.h.  Plan 9 has no general way to ask a file
  * server its size: statvfs fails with ENOSYS (rt/posix.c).
  */
-#ifndef __EDG9_SYS_STATVFS_H
-#define __EDG9_SYS_STATVFS_H
+#ifndef __CXX_SYS_STATVFS_H
+#define __CXX_SYS_STATVFS_H
 #include <sys/types.h>
 
 #define ST_RDONLY	1

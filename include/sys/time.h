@@ -2,8 +2,8 @@
  * POSIX sys/time.h (rt/posix.c).  utimes sets only the
  * modification time: Plan 9 keeps the access time itself.
  */
-#ifndef __EDG9_SYS_TIME_H
-#define __EDG9_SYS_TIME_H
+#ifndef __CXX_SYS_TIME_H
+#define __CXX_SYS_TIME_H
 #include <sys/types.h>
 
 #ifdef __cplusplus

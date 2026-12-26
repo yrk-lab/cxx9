@@ -7,8 +7,8 @@
 #include <u.h>
 #include <libc.h>
 
-extern vlong __edg9_strtoll(char*, char**, int);
-extern uvlong __edg9_strtoull(char*, char**, int);
+extern vlong __cxx_strtoll(char*, char**, int);
+extern uvlong __cxx_strtoull(char*, char**, int);
 
 typedef struct Mbstate Mbstate;
 typedef struct Imaxdiv Imaxdiv;
@@ -124,13 +124,13 @@ imaxdiv(vlong a, vlong b)
 vlong
 strtoimax(char *s, char **end, int base)
 {
-	return __edg9_strtoll(s, end, base);
+	return __cxx_strtoll(s, end, base);
 }
 
 uvlong
 strtoumax(char *s, char **end, int base)
 {
-	return __edg9_strtoull(s, end, base);
+	return __cxx_strtoull(s, end, base);
 }
 
 /*

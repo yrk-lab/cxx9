@@ -3,8 +3,8 @@
  * with a buffer (rt/stdio.c); the formats are ISO C's, not print(2)'s.
  * remove and rename are rt/posix.c's, which set errno.
  */
-#ifndef __EDG9_STDIO_H
-#define __EDG9_STDIO_H
+#ifndef __CXX_STDIO_H
+#define __CXX_STDIO_H
 #include <stddef.h>
 
 #define EOF	(-1)
@@ -29,8 +29,8 @@ extern FILE	*stdin;
 extern FILE	*stdout;
 extern FILE	*stderr;
 
-int	__edg9_remove(const char*);	/* rt/posix.c */
-int	__edg9_rename(const char*, const char*);
+int	__cxx_remove(const char*);	/* rt/posix.c */
+int	__cxx_rename(const char*, const char*);
 FILE*	tmpfile(void);
 char*	tmpnam(char*);
 int	fclose(FILE*);
@@ -91,17 +91,17 @@ void	perror(const char*);
 inline int
 remove(const char *name)
 {
-	return __edg9_remove(name);
+	return __cxx_remove(name);
 }
 
 inline int
 rename(const char *old, const char *name)
 {
-	return __edg9_rename(old, name);
+	return __cxx_rename(old, name);
 }
 #else
-#define remove	__edg9_remove
-#define rename	__edg9_rename
+#define remove	__cxx_remove
+#define rename	__cxx_rename
 #endif
 
 #endif

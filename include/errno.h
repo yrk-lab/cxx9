@@ -2,8 +2,8 @@
  * ISO C errno.h.  Plan 9 has error strings, not numbers: rt/ sets
  * errno where a C function must, from the few values below.
  */
-#ifndef __EDG9_ERRNO_H
-#define __EDG9_ERRNO_H
+#ifndef __CXX_ERRNO_H
+#define __CXX_ERRNO_H
 
 #ifdef __cplusplus
 extern "C"

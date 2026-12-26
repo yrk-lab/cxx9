@@ -62,7 +62,7 @@ conv(char *s, char **e, int base, uvlong max, int *neg, int *over)
 }
 
 vlong
-__edg9_strtoll(char *s, char **e, int base)
+__cxx_strtoll(char *s, char **e, int base)
 {
 	uvlong v;
 	int neg, over;
@@ -78,7 +78,7 @@ __edg9_strtoll(char *s, char **e, int base)
 }
 
 uvlong
-__edg9_strtoull(char *s, char **e, int base)
+__cxx_strtoull(char *s, char **e, int base)
 {
 	uvlong v;
 	int neg, over;
@@ -92,7 +92,7 @@ __edg9_strtoull(char *s, char **e, int base)
 }
 
 long
-__edg9_strtol(char *s, char **e, int base)
+__cxx_strtol(char *s, char **e, int base)
 {
 	uvlong v;
 	int neg, over;
@@ -108,7 +108,7 @@ __edg9_strtol(char *s, char **e, int base)
 }
 
 ulong
-__edg9_strtoul(char *s, char **e, int base)
+__cxx_strtoul(char *s, char **e, int base)
 {
 	uvlong v;
 	int neg, over;

@@ -1,6 +1,6 @@
 /* POSIX sched.h: sched_yield (rt/thread.c) */
-#ifndef __EDG9_SCHED_H
-#define __EDG9_SCHED_H
+#ifndef __CXX_SCHED_H
+#define __CXX_SCHED_H
 
 #ifdef __cplusplus
 extern "C" {

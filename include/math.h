@@ -2,8 +2,8 @@
  * ISO C math.h.  Plan 9 libc has the double functions of C89; the
  * float and C99 ones are in rt/.  long double is double.
  */
-#ifndef __EDG9_MATH_H
-#define __EDG9_MATH_H
+#ifndef __CXX_MATH_H
+#define __CXX_MATH_H
 
 #define HUGE_VAL	__builtin_huge_val()
 #define HUGE_VALF	__builtin_huge_valf()

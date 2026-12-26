@@ -1,10 +1,11 @@
 /*
- * POSIX threads, as far as libc++ uses them (rt/thread.c): a thread
+ * POSIX threads, as far as libc++ and its programs use them (rt/thread.c): a thread
  * is a Plan 9 process sharing memory (rt/proc.c).  The layouts are
  * rt/thread.c's; __lk holds a libc Lock.
  */
-#ifndef __EDG9_PTHREAD_H
-#define __EDG9_PTHREAD_H
+#ifndef __CXX_PTHREAD_H
+#define __CXX_PTHREAD_H
+#include <stddef.h>
 #include <time.h>
 #include <sched.h>
 
@@ -14,14 +15,19 @@
 #define PTHREAD_MUTEX_INITIALIZER	{{0}}
 #define PTHREAD_COND_INITIALIZER	{{0}}
 #define PTHREAD_ONCE_INIT	{{0}}
+#define PTHREAD_CREATE_JOINABLE	0
+#define PTHREAD_CREATE_DETACHED	1
+#define PTHREAD_STACK_MIN	16384
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct __edg9_thread	*pthread_t;
+typedef struct __cxx_thread	*pthread_t;
 typedef unsigned int	pthread_key_t;
 typedef struct {
-	int	__unused;
+	void	*__stk;		/* pthread_getattr_np's */
+	size_t	__stksize;	/* 0: the default, 4 MB */
+	int	__detached;
 } pthread_attr_t;
 typedef struct {
 	int	__unused;
@@ -53,6 +59,16 @@ int	pthread_join(pthread_t, void**);
 int	pthread_detach(pthread_t);
 pthread_t	pthread_self(void);
 int	pthread_equal(pthread_t, pthread_t);
+int	pthread_attr_init(pthread_attr_t*);
+int	pthread_attr_destroy(pthread_attr_t*);
+int	pthread_attr_setdetachstate(pthread_attr_t*, int);
+int	pthread_attr_getdetachstate(const pthread_attr_t*, int*);
+int	pthread_attr_setstacksize(pthread_attr_t*, size_t);
+int	pthread_attr_getstacksize(const pthread_attr_t*, size_t*);
+int	pthread_attr_getstack(const pthread_attr_t*, void**, size_t*);
+/* as Linux has them: a thread's stack, and which process it is */
+int	pthread_getattr_np(pthread_t, pthread_attr_t*);
+int	pthread_gettid_np(pthread_t);
 int	pthread_key_create(pthread_key_t*, void (*)(void*));
 int	pthread_key_delete(pthread_key_t);
 void*	pthread_getspecific(pthread_key_t);

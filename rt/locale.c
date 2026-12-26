@@ -68,11 +68,3 @@ localeconv(void)
 {
 	return &lconv;
 }
-
-/* include/langinfo.h: the "C" locale's codeset, for libc++'s locale.cpp */
-char*
-nl_langinfo(int item)
-{
-	USED(item);
-	return "UTF-8";
-}

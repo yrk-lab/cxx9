@@ -1,28 +1,32 @@
 /*
- * EDG's runtime is built with atexit (USE_ATEXIT): static
- * destructors are registered with libc's atexit, and its exit
- * calls the C exit, which Plan 9's libc does not have.  exits runs
- * the atexit functions and ends the process.  stdio's buffers
- * (rt/stdio.c) are flushed first: an atexit function registered
- * before stdio's own would run after its flush.  The program's other
- * processes are killed first (proc.c).
+ * exits runs the atexit functions, the static objects' destructors
+ * (atexit.c) among them, and ends the process.  stdio's buffers
+ * (rt/stdio.c) are flushed first: an atexit function registered before
+ * stdio's own would run after its flush.  The program's other processes
+ * are killed first (proc.c).
  */
 #include <u.h>
 #include <libc.h>
+#include "cxx.h"
 
 typedef struct FILE FILE;
 extern int fflush(FILE*);
-extern void __edg9_killkin(void);
 
 void
 exit(int status)
 {
-	char buf[16];
+	static char buf[16];	/* threadexitsall's other processes read it */
+	char *s;
 
+	__cxx_threaddtors();
 	fflush(nil);
-	__edg9_killkin();
-	if(status == 0)
-		exits(nil);
-	snprint(buf, sizeof buf, "%d", status);
-	exits(buf);
+	s = nil;
+	if(status != 0){
+		snprint(buf, sizeof buf, "%d", status);
+		s = buf;
+	}
+	if(_cxxlt != nil)
+		_cxxlt->exitall(s);
+	__cxx_killkin();
+	exits(s);
 }

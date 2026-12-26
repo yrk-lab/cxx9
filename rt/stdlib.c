@@ -108,14 +108,14 @@ bsearch(void *key, void *base, usize n, usize size, int (*cmp)(void*, void*))
 	return nil;
 }
 
-extern void	__edg9_killkin(void);	/* proc.c */
+extern void	__cxx_killkin(void);	/* proc.c */
 
 void
 _Exit(int status)
 {
 	char buf[16];
 
-	__edg9_killkin();
+	__cxx_killkin();
 	if(status == 0)
 		_exits(nil);
 	snprint(buf, sizeof buf, "%d", status);
@@ -284,4 +284,26 @@ u32int
 arc4random(void)
 {
 	return truerand();
+}
+
+/* include/sys/random.h: at most 256 bytes at a time */
+int
+getentropy(void *buf, usize n)
+{
+	uchar *p, *e;
+	ulong r;
+	int i;
+
+	if(n > 256){
+		*__errno() = 5;	/* EIO */
+		return -1;
+	}
+	p = buf;
+	e = p + n;
+	while(p < e){
+		r = truerand();
+		for(i = 0; i < 4 && p < e; i++, r >>= 8)
+			*p++ = r;
+	}
+	return 0;
 }

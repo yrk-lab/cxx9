@@ -1,11 +1,11 @@
 /*
  * POSIX unistd.h: what <filesystem> needs (rt/posix.c).  close and
  * access are the native ones (access's modes are POSIX's); the
- * native chdir leaves errno alone, so this one is __edg9_chdir.
+ * native chdir leaves errno alone, so this one is __cxx_chdir.
  * Plan 9 has no links: link, symlink and readlink fail.
  */
-#ifndef __EDG9_UNISTD_H
-#define __EDG9_UNISTD_H
+#ifndef __CXX_UNISTD_H
+#define __CXX_UNISTD_H
 #include <sys/types.h>
 
 #define _POSIX_VERSION	200809L
@@ -25,7 +25,7 @@
 #define _SC_PAGESIZE	30
 #define _SC_PHYS_PAGES	85
 
-#define chdir	__edg9_chdir
+#define chdir	__cxx_chdir
 /* Plan 9 names it seek */
 #define lseek	seek
 

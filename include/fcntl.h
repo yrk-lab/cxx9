@@ -1,12 +1,12 @@
 /*
  * POSIX fcntl.h (rt/posix.c).  O_RDONLY, O_WRONLY and O_RDWR are
  * Plan 9's OREAD, OWRITE and ORDWR; the other flags are POSIX's.
- * The native open has Plan 9's flags: this one is __edg9_open,
+ * The native open has Plan 9's flags: this one is __cxx_open,
  * named by an inline function rather than a macro, which would
  * rename fstream's open member as well.
  */
-#ifndef __EDG9_FCNTL_H
-#define __EDG9_FCNTL_H
+#ifndef __CXX_FCNTL_H
+#define __CXX_FCNTL_H
 #include <sys/types.h>
 
 #define O_RDONLY	0
@@ -28,12 +28,12 @@
 #define AT_REMOVEDIR	0x200
 
 /* not libc's: goken's Linux-hosted one has an openat */
-#define openat	__edg9_openat
+#define openat	__cxx_openat
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-int	__edg9_open(const char*, int, mode_t);
+int	__cxx_open(const char*, int, mode_t);
 int	openat(int, const char*, int, ...);
 #ifdef __cplusplus
 }
@@ -43,11 +43,11 @@ int	openat(int, const char*, int, ...);
 inline int
 open(const char *name, int flags, mode_t mode = 0)
 {
-	return __edg9_open(name, flags, mode);
+	return __cxx_open(name, flags, mode);
 }
 #else
 /* C: zlib and liblzma, which pass the mode */
-#define open	__edg9_open
+#define open	__cxx_open
 #endif
 
 #endif

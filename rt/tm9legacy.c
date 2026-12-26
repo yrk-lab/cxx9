@@ -7,7 +7,7 @@
 #include <libc.h>
 
 Tm*
-__edg9_tm(Tm *p, vlong t, int local)
+__cxx_tm(Tm *p, vlong t, int local)
 {
 	*p = *(local ? localtime(t) : gmtime(t));
 	return p;

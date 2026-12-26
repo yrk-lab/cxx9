@@ -1,6 +1,6 @@
 /* ISO C time.h over the native libc (rt/) */
-#ifndef __EDG9_TIME_H
-#define __EDG9_TIME_H
+#ifndef __CXX_TIME_H
+#define __CXX_TIME_H
 #include <stddef.h>
 
 #define CLOCKS_PER_SEC	1000
@@ -11,13 +11,14 @@
 
 /*
  * The native libc has time, gmtime, localtime, asctime and ctime
- * with other types (long, Tm); the ISO ones are rt/time.c's.
+ * with other types (long, Tm); the ISO ones are rt/time.c's.  In C++
+ * they overload the native ones, where <libc.h> is included too.
  */
-#define time	__edg9_time
-#define gmtime	__edg9_gmtime
-#define localtime	__edg9_localtime
-#define asctime	__edg9_asctime
-#define ctime	__edg9_ctime
+#ifdef __cplusplus
+#define __CXX_OVER	extern "C++"
+#else
+#define __CXX_OVER
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,14 +37,14 @@ struct tm {
 clock_t	clock(void);
 double	difftime(time_t, time_t);
 time_t	mktime(struct tm*);
-time_t	time(time_t*);
+__CXX_OVER time_t	time(time_t*) __asm__("__cxx_time");
 int	timespec_get(struct timespec*, int);
 int	clock_gettime(clockid_t, struct timespec*);
 int	nanosleep(const struct timespec*, struct timespec*);
-char*	asctime(const struct tm*);
-char*	ctime(const time_t*);
-struct tm*	gmtime(const time_t*);
-struct tm*	localtime(const time_t*);
+__CXX_OVER char*	asctime(const struct tm*) __asm__("__cxx_asctime");
+__CXX_OVER char*	ctime(const time_t*) __asm__("__cxx_ctime");
+__CXX_OVER struct tm*	gmtime(const time_t*) __asm__("__cxx_gmtime");
+__CXX_OVER struct tm*	localtime(const time_t*) __asm__("__cxx_localtime");
 size_t	strftime(char*, size_t, const char*, const struct tm*);
 #ifdef __cplusplus
 }

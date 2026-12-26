@@ -1,14 +1,11 @@
 /*
  * POSIX threads for include/pthread.h, as far as libc++ uses them,
- * over rt/proc.c's processes, and what else is each thread's: errno
- * and the exception handling runtime's variables.  The function-local
- * statics' guards (__cxa_guard_*) are here too, in place of EDG's
- * runtime's, which are for one thread.
+ * over rt/proc.c's processes, and what else is each thread's: errno and
+ * the destructors of thread_local objects.  The function-local statics'
+ * guards (__cxa_guard_*) are here too.
  *
- * A thread's state (Thread) begins with the block that the generated
- * C reaches the exception handling runtime's variables in
- * (edg/patch: kencc_thread_var; Ntls bytes), its first exception's
- * memory among them; proc.c's __edg9_tls points at it.
+ * A thread's state (cxx.h) is in front of its Thread, in one block of
+ * memory; the main thread's is the front end's.
  *
  *	pthread_mutex_t	a Lock over the rest; who finds it taken counts
  *			itself a waiter and waits on the semaphore, and
@@ -21,10 +18,11 @@
  */
 #include <u.h>
 #include <libc.h>
+#include <tos.h>
+#include "cxx.h"
 
 enum
 {
-	Ntls		= 8*64+8192,	/* edg/patch: kencc_thread_vars */
 	Nkeys		= 64,
 
 	/* include/errno.h */
@@ -34,6 +32,10 @@ enum
 	Edeadlk		= 35,
 	Etimedout	= 110,
 
+	Mainstack	= 16*1024*1024,
+	Procstack	= 4*1024*1024,
+	Minstack	= 16*1024,	/* include/pthread.h: PTHREAD_STACK_MIN */
+
 	Recursive	= 1,	/* PTHREAD_MUTEX_RECURSIVE */
 	Nprocessors	= 84,	/* _SC_NPROCESSORS_ONLN */
 	Pagesize	= 30,	/* _SC_PAGE_SIZE */
@@ -41,15 +43,29 @@ enum
 };
 
 typedef struct Thread Thread;
+typedef struct Dtor Dtor;
+typedef struct Attr Attr;
 typedef struct Mutex Mutex;
 typedef struct Mutexattr Mutexattr;
 typedef struct Cond Cond;
 typedef struct Once Once;
 typedef struct Timespec Timespec;
 
+/* a thread_local object's destructor */
+struct Dtor
+{
+	void	(*fn)(void*);
+	void	*arg;
+	Dtor	*next;
+};
+
 struct Thread
 {
-	uchar	tls[Ntls];	/* first: __edg9_tls points here */
+	void	*state;
+	int	pid;
+	void	*stk;		/* its lowest address */
+	ulong	stksize;
+	Dtor	*dtors;
 	int	errnum;
 	void	*key[Nkeys];
 	void	*(*fn)(void*);
@@ -64,6 +80,13 @@ struct Thread
 };
 
 /* include/pthread.h */
+struct Attr
+{
+	void	*stk;
+	usize	stksize;
+	int	detached;
+};
+
 struct Mutex
 {
 	long	lk[4];
@@ -102,27 +125,46 @@ struct Timespec
 
 typedef char lockfits[sizeof(Lock) <= sizeof(((Mutex*)0)->lk) ? 1 : -1];
 
-extern void	**__edg9_tls;
-extern void	__edg9_procmain(void*, void (*)(void*), void*);
-extern int	__edg9_procstart(void*, void (*)(void*), void*);
-
 static Thread	mainthread;
 static Lock	keylk;
 static void	(*keydtor[Nkeys])(void*);
 static int	nkeys;
 static Lock	guardlk;
 
+/*
+ * In a program of libthread's, its own threads and processes are all the
+ * main thread here.
+ */
 static Thread*
 self(void)
 {
-	return *__edg9_tls;
+	uchar *s;
+
+	if(_cxxlt != nil)
+		s = _cxxlt->state();
+	else
+		s = __cxx_tls != nil ? *__cxx_tls : nil;
+	if(s == nil)
+		return &mainthread;
+	return *(Thread**)(s + __cxx_statesize);
 }
 
-/* run the program's main, f(arg), as its first thread (rt/main.c) */
+/* run the program's main, f(arg), as its first thread */
 void
-__edg9_runmain(void (*f)(void*), void *arg)
+__cxx_runmain(void (*f)(void*), void *arg)
 {
-	__edg9_procmain(&mainthread, f, arg);
+	uchar *s;
+
+	s = (uchar*)__cxx_mainstate;
+	*(Thread**)(s + __cxx_statesize) = &mainthread;
+	mainthread.state = s;
+	mainthread.pid = getpid();
+	if(_cxxlt != nil)
+		_cxxlt->runmain(s, f, arg);
+	else{
+		mainthread.stksize = Mainstack;
+		__cxx_procmain(s, f, arg, Mainstack, &mainthread.stk);
+	}
 }
 
 /* include/errno.h */
@@ -132,9 +174,19 @@ __errno(void)
 	return &self()->errnum;
 }
 
+/* in a program without threads the main thread needs no __cxx_runmain */
+void*
+__cxx_state(void)
+{
+	Thread *t;
+
+	t = self();
+	return t->state != nil ? t->state : __cxx_mainstate;
+}
+
 /* down a semaphore, waiting up to ms (<0: no end): 1, or 0 when the time ran out */
-static int
-semdown(long *s, vlong ms)
+int
+__cxx_semdown(long *s, vlong ms)
 {
 	int r;
 
@@ -149,6 +201,35 @@ semdown(long *s, vlong ms)
 	}
 }
 
+/* C++ ABI: register a thread_local object's destructor */
+int
+__cxa_thread_atexit(void (*fn)(void*), void *arg, void*)
+{
+	Dtor *d;
+
+	d = malloc(sizeof *d);
+	if(d == nil)
+		return -1;
+	d->fn = fn;
+	d->arg = arg;
+	d->next = self()->dtors;
+	self()->dtors = d;
+	return 0;
+}
+
+/* destroy this thread's thread_local objects; exit does it too, for its thread */
+void
+__cxx_threaddtors(void)
+{
+	Dtor *d;
+
+	while((d = self()->dtors) != nil){
+		self()->dtors = d->next;
+		d->fn(d->arg);
+		free(d);
+	}
+}
+
 /* a new thread: run, let go of the keys' values, say done */
 static void
 threadstart(void *a)
@@ -158,7 +239,9 @@ threadstart(void *a)
 	void *v;
 
 	t = a;
+	t->pid = getpid();
 	t->ret = t->fn(t->arg);
+	__cxx_threaddtors();
 	for(i = 0; i < nkeys; i++)
 		if(keydtor[i] != nil && (v = t->key[i]) != nil){
 			t->key[i] = nil;
@@ -169,23 +252,37 @@ threadstart(void *a)
 	d = t->detached;
 	unlock(&t->lk);
 	if(d)
-		free(t);
+		free(t->state);
 	else
 		semrelease(&t->done, 1);
 }
 
 int
-pthread_create(Thread **id, void*, void *(*fn)(void*), void *arg)
+pthread_create(Thread **id, Attr *a, void *(*fn)(void*), void *arg)
 {
 	Thread *t;
+	uchar *s;
+	int (*start)(void*, void (*)(void*), void*, ulong, void**);
 
-	t = mallocz(sizeof *t, 1);
-	if(t == nil)
+	start = _cxxlt != nil ? _cxxlt->start : __cxx_procstart;
+	if(_cxxlt == nil && __cxx_tls == nil)
 		return Eagain;
+	s = mallocz(__cxx_statesize + 8 + sizeof *t, 1);
+	if(s == nil)
+		return Eagain;
+	t = (Thread*)(s + __cxx_statesize + 8);
+	*(Thread**)(s + __cxx_statesize) = t;
+	t->state = s;
 	t->fn = fn;
 	t->arg = arg;
-	if(__edg9_procstart(t, threadstart, t) < 0){
-		free(t);
+	t->stksize = Procstack;
+	if(a != nil){
+		if(a->stksize != 0)
+			t->stksize = a->stksize;
+		t->detached = a->detached;
+	}
+	if(start(s, threadstart, t, t->stksize, &t->stk) < 0){
+		free(s);
 		return Eagain;
 	}
 	*id = t;
@@ -197,10 +294,10 @@ pthread_join(Thread *t, void **ret)
 {
 	if(t == self())
 		return Edeadlk;
-	semdown(&t->done, -1);
+	__cxx_semdown(&t->done, -1);
 	if(ret != nil)
 		*ret = t->ret;
-	free(t);
+	free(t->state);
 	return 0;
 }
 
@@ -214,7 +311,7 @@ pthread_detach(Thread *t)
 	t->detached = 1;
 	unlock(&t->lk);
 	if(e)
-		free(t);
+		free(t->state);
 	return 0;
 }
 
@@ -228,6 +325,98 @@ int
 pthread_equal(Thread *a, Thread *b)
 {
 	return a == b;
+}
+
+int
+pthread_attr_init(Attr *a)
+{
+	memset(a, 0, sizeof *a);
+	a->stksize = Procstack;
+	return 0;
+}
+
+int
+pthread_attr_destroy(Attr*)
+{
+	return 0;
+}
+
+int
+pthread_attr_setdetachstate(Attr *a, int detached)
+{
+	a->detached = detached;
+	return 0;
+}
+
+int
+pthread_attr_getdetachstate(Attr *a, int *detached)
+{
+	*detached = a->detached;
+	return 0;
+}
+
+int
+pthread_attr_setstacksize(Attr *a, usize size)
+{
+	if(size < Minstack || size > 0x7fffffff)
+		return Einval;
+	a->stksize = size;
+	return 0;
+}
+
+int
+pthread_attr_getstacksize(Attr *a, usize *size)
+{
+	*size = a->stksize;
+	return 0;
+}
+
+int
+pthread_attr_getstack(Attr *a, void **stk, usize *size)
+{
+	*stk = a->stk;
+	*size = a->stksize;
+	return 0;
+}
+
+/*
+ * Where a running thread's stack is, and its size.  A new thread's is
+ * known when it has started.  libthread's own threads can ask only for
+ * themselves, and main, when it has not gone to a stack of its own, is on
+ * the process's.
+ */
+int
+pthread_getattr_np(Thread *t, Attr *a)
+{
+	ulong size;
+
+	memset(a, 0, sizeof *a);
+	a->detached = t->detached;
+	if(t != &mainthread){
+		while(*(void *volatile*)&t->stk == nil)
+			sleep(0);
+		a->stk = t->stk;
+		a->stksize = t->stksize;
+	}else if(_cxxlt != nil){
+		if(self() != t)
+			return Einval;
+		a->stk = _cxxlt->stack(&size);
+		a->stksize = size;
+	}else if(t->stk != nil){
+		a->stk = t->stk;
+		a->stksize = t->stksize;
+	}else{
+		a->stksize = Mainstack;
+		a->stk = (uchar*)(((uintptr)(_tos + 1) + 4095) & ~(uintptr)4095) - Mainstack;
+	}
+	return 0;
+}
+
+/* the process a thread is, for /proc; 0 if it has not started yet */
+int
+pthread_gettid_np(Thread *t)
+{
+	return t == &mainthread && t->pid == 0 ? getpid() : t->pid;
 }
 
 int
@@ -334,7 +523,7 @@ pthread_mutex_lock(Mutex *m)
 	}else{
 		m->waiters++;
 		unlock((Lock*)m->lk);
-		semdown(&m->sem, -1);	/* handed over: locked stays 1 */
+		__cxx_semdown(&m->sem, -1);	/* handed over: locked stays 1 */
 	}
 	m->owner = me;
 	m->depth = 1;
@@ -448,7 +637,7 @@ condwait(Cond *c, Mutex *m, vlong ms)
 	unlock((Lock*)c->lk);
 	pthread_mutex_unlock(m);
 	r = 0;
-	if(!semdown(&me->wsem, ms)){
+	if(!__cxx_semdown(&me->wsem, ms)){
 		/* the time ran out; unless a signal took it off the queue meanwhile */
 		queued = 0;
 		lock((Lock*)c->lk);
@@ -467,7 +656,7 @@ condwait(Cond *c, Mutex *m, vlong ms)
 		if(queued)
 			r = Etimedout;
 		else
-			semdown(&me->wsem, -1);	/* its wakeup is on the way */
+			__cxx_semdown(&me->wsem, -1);	/* its wakeup is on the way */
 	}
 	pthread_mutex_lock(m);
 	return r;
@@ -497,7 +686,6 @@ sched_yield(void)
 	return 0;
 }
 
-/* include/unistd.h: the processors, as $NPROC says */
 /* the machine's memory in pages, from /dev/swap's first line */
 static long
 physpages(void)
@@ -516,6 +704,7 @@ physpages(void)
 	return strtoull(buf, nil, 10) / 4096;
 }
 
+/* include/unistd.h; the processors are as $NPROC says */
 long
 sysconf(int name)
 {
@@ -581,17 +770,4 @@ __cxa_guard_abort(uvlong *g)
 	lock(&guardlk);
 	((uchar*)g)[1] = 0;
 	unlock(&guardlk);
-}
-
-/*
- * libc++'s thread.cpp makes ready, as a thread exits, the futures
- * whose promise was set at that thread's exit (__assoc_sub_state::
- * __make_ready, in future.cpp).  <future> needs exception_ptr, which
- * EDG's runtime has not, so future.cpp is not built and no such
- * promise can exist: this is never called.
- */
-void
-_ZNSt3__117__assoc_sub_state12__make_readyEv(void*)
-{
-	abort();
 }

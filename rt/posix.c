@@ -7,8 +7,8 @@
  * tell their size: lstat is stat, link and symlink fail, st_uid and
  * st_gid are 0, statvfs fails.  The native libc has open, stat,
  * fstat and chdir with other types, and remove, and rt/stdio.c
- * rename, without errno: those here are __edg9_open etc., which the
- * headers name.  After ottd-p9's libc_p9.c.
+ * rename, without errno: those here are __cxx_open etc., which the
+ * headers name.
  */
 #include <u.h>
 #include <libc.h>
@@ -197,7 +197,7 @@ atpath(int fd, char *name, char *buf, int n)
 }
 
 int
-__edg9_open(char *name, int flags, uint mode)
+__cxx_open(char *name, int flags, uint mode)
 {
 	int fd, m;
 	Dir *d;
@@ -246,7 +246,7 @@ __edg9_open(char *name, int flags, uint mode)
 }
 
 int
-__edg9_openat(int dfd, char *name, int flags, ...)
+__cxx_openat(int dfd, char *name, int flags, ...)
 {
 	char buf[Pathmax];
 	va_list arg;
@@ -261,7 +261,7 @@ __edg9_openat(int dfd, char *name, int flags, ...)
 	name = atpath(dfd, name, buf, sizeof buf);
 	if(name == nil)
 		return -1;
-	return __edg9_open(name, flags, mode);
+	return __cxx_open(name, flags, mode);
 }
 
 static void
@@ -285,7 +285,7 @@ dirtostat(Dir *d, Stat *st)
 }
 
 int
-__edg9_stat(char *name, Stat *st)
+__cxx_stat(char *name, Stat *st)
 {
 	Dir *d;
 
@@ -304,11 +304,11 @@ __edg9_stat(char *name, Stat *st)
 int
 lstat(char *name, Stat *st)
 {
-	return __edg9_stat(name, st);
+	return __cxx_stat(name, st);
 }
 
 int
-__edg9_fstat(int fd, Stat *st)
+__cxx_fstat(int fd, Stat *st)
 {
 	Dir *d;
 
@@ -431,7 +431,7 @@ ftruncate(int fd, vlong len)
  * the file's state does (gone, or a directory, so not empty).
  */
 int
-__edg9_remove(char *name)
+__cxx_remove(char *name)
 {
 	char e[ERRMAX];
 	Dir *d;
@@ -470,7 +470,7 @@ unlink(char *name)
 		return seterr(EPERM);
 	}
 	free(d);
-	return __edg9_remove(name);
+	return __cxx_remove(name);
 }
 
 int
@@ -490,7 +490,7 @@ rmdir(char *name)
 		return seterr(ENOTDIR);
 	}
 	free(d);
-	return __edg9_remove(name);
+	return __cxx_remove(name);
 }
 
 int
@@ -508,7 +508,7 @@ unlinkat(int dfd, char *name, int flags)
 
 /* rt/stdio.c's rename replaces an existing file, as ISO C's */
 int
-__edg9_rename(char *old, char *new)
+__cxx_rename(char *old, char *new)
 {
 	if(nopath(old) || nopath(new))
 		return -1;
@@ -577,7 +577,7 @@ getcwd(char *buf, usize size)
 }
 
 int
-__edg9_chdir(char *name)
+__cxx_chdir(char *name)
 {
 	if(nopath(name))
 		return -1;
