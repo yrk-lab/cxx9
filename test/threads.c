@@ -128,6 +128,60 @@ others(void)
 	pthread_join(t, NULL);
 }
 
+/* a thread's locals are its own after the one that started it is gone */
+static sem_t	inner;
+
+static void*
+second(void *v)
+{
+	char buf[4096];
+	int i;
+
+	memset(buf, 'x', sizeof buf);
+	sem_post(&started);
+	sem_wait(&inner);
+	for(i = 0; i < sizeof buf; i++)
+		if(buf[i] != 'x')
+			return "changed";
+	return v;
+}
+
+static void*
+first(void *t)
+{
+	if(pthread_create(t, NULL, second, NULL) != 0)
+		return "no second";
+	sem_wait(&started);
+	return NULL;
+}
+
+static void
+nested(void)
+{
+	enum { Procstack = 4*1024*1024 };
+	struct timespec ts;
+	pthread_t a, b;
+	void *r, *p;
+
+	sem_init(&started, 0, 0);
+	sem_init(&inner, 0, 0);
+	pthread_create(&a, NULL, first, &b);
+	pthread_join(a, &r);
+	if(r != NULL){
+		check("a thread's thread", 0);
+		return;
+	}
+	ts.tv_sec = 0;
+	ts.tv_nsec = 100000000;
+	nanosleep(&ts, NULL);	/* the first's stack is freed after join sees it end */
+	p = malloc(Procstack);
+	memset(p, 0, Procstack);
+	sem_post(&inner);
+	pthread_join(b, &r);
+	free(p);
+	check("a thread's thread", r == NULL);
+}
+
 static void*
 producer(void *v)
 {
@@ -221,6 +275,7 @@ main(void)
 	pthread_attr_init(&a);
 	check("too small a stack", pthread_attr_setstacksize(&a, 100) == EINVAL);
 	others();
+	nested();
 	semaphores();
 	usage();
 	printf("threads: %s\n", failed ? "FAIL" : "PASS");

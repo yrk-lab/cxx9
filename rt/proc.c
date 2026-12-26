@@ -175,7 +175,7 @@ launched(void *a)
 void
 __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 {
-	Launch l;
+	Launch l, n;
 	Fork *r;
 	uchar *stk;
 	int pid;
@@ -189,15 +189,17 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 	*forkreq = nil;
 	if(setjmp(forkpoint)){
 		r = *forkreq;
-		l.fn = r->fn;
-		l.arg = r->arg;
-		l.self = r->self;
-		l.stk = r->stk;
-		l.size = r->size;
+		/* not into l, which is the forker's own */
+		n.fn = r->fn;
+		n.arg = r->arg;
+		n.self = r->self;
+		n.stk = r->stk;
+		n.size = r->size;
 		pid = rfork(RFPROC|RFMEM|RFNOWAIT);
 		if(pid == 0){
 			setfcr(fcr);
 			*forkreq = nil;
+			l = n;
 			if(setjmp(l.back) == 0)
 				onstack(l.stk, l.size, launched, &l);
 			free(l.stk);

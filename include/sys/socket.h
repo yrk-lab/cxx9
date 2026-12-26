@@ -1,0 +1,102 @@
+/*
+ * POSIX sys/socket.h: TCP over /net (rt/net.c).  Other headers of this
+ * directory that belong with it: netinet/in.h, arpa/inet.h, netdb.h,
+ * sys/select.h and sys/ioctl.h.  They ask for no other header here, so
+ * a C program with another C library (npe) can use them too.
+ *
+ * Plan 9's libc has a bind, a listen and an accept, and libthread a send
+ * and a recv: these are __cxx_bind and so on, by macros in C and
+ * overloads in C++.  close must know sockets, so it is closesocket in C;
+ * C++ calls closesocket by that name.
+ */
+#ifndef __CXX_SYS_SOCKET_H
+#define __CXX_SYS_SOCKET_H
+
+typedef unsigned int	socklen_t;
+typedef unsigned short	sa_family_t;
+
+#define AF_UNSPEC	0
+#define AF_INET	2
+#define AF_INET6	10
+#define SOCK_STREAM	1
+#define SOCK_DGRAM	2
+#define SOL_SOCKET	1
+#define SO_REUSEADDR	2
+#define MSG_NOSIGNAL	0x4000
+#define SHUT_RD	0
+#define SHUT_WR	1
+#define SHUT_RDWR	2
+
+/* fcntl knows only a socket's flags, and of those O_NONBLOCK */
+#define F_GETFL	3
+#define F_SETFL	4
+#ifndef O_NONBLOCK
+#define O_NONBLOCK	04000
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+struct sockaddr {
+	sa_family_t	sa_family;
+	char	sa_data[14];
+};
+
+struct sockaddr_storage {
+	sa_family_t	ss_family;
+	char	ss_data[126];
+};
+
+int	socket(int, int, int);
+int	connect(int, const struct sockaddr*, socklen_t);
+int	shutdown(int, int);
+int	setsockopt(int, int, int, const void*, socklen_t);
+int	closesocket(int);
+int	fcntl(int, int, ...);
+int	__cxx_bind(int, const struct sockaddr*, socklen_t);
+int	__cxx_listen(int, int);
+int	__cxx_accept(int, struct sockaddr*, socklen_t*);
+long	__cxx_send(int, const void*, long, int);
+long	__cxx_recv(int, void*, long, int);
+#ifdef __cplusplus
+}
+
+inline int
+bind(int fd, const struct sockaddr *a, socklen_t n)
+{
+	return __cxx_bind(fd, a, n);
+}
+
+inline int
+listen(int fd, int n)
+{
+	return __cxx_listen(fd, n);
+}
+
+inline int
+accept(int fd, struct sockaddr *a, socklen_t *n)
+{
+	return __cxx_accept(fd, a, n);
+}
+
+inline long
+send(int fd, const void *b, long n, int flags)
+{
+	return __cxx_send(fd, b, n, flags);
+}
+
+inline long
+recv(int fd, void *b, long n, int flags)
+{
+	return __cxx_recv(fd, b, n, flags);
+}
+#else
+#define bind	__cxx_bind
+#define listen	__cxx_listen
+#define accept	__cxx_accept
+#define send	__cxx_send
+#define recv	__cxx_recv
+#define close	closesocket
+#endif
+
+#endif
