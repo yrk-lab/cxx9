@@ -8,12 +8,12 @@ Plan 9 use one copy of it:
 - EDG's front end, which translates C++ to C (edg9);
 - clang, whose objects link with 6c's (the llvm-project fork, branch
   plan9, plan9/interop.md);
-- clang and llvm-cbe, by way of C (ottd-p9).  It still has a runtime
-  of its own and is to move here.
+- clang and llvm-cbe, by way of C (cbe/README.md).  ottd-p9 still has
+  a runtime of its own and is to move here.
 
 libc++ itself is not here.  It is in two branches of the llvm-project
-fork: plan9 has version 23, for clang, and plan9-libcxx17 version 17,
-for EDG.  This library knows of neither.
+fork: plan9 has version 23, for clang and llvm-cbe, and
+plan9-libcxx17 version 17, for EDG.  This library knows of neither.
 
 ## Layout
 
@@ -26,6 +26,8 @@ for EDG.  This library knows of neither.
     clang/        clang's part: headers (clang/include), the entry
                   point, throwing, atexit, and the scripts c++l and
                   clang++
+    cbe/          llvm-cbe's part: headers (cbe/include), throwing,
+                  and the scripts ll2c and c++l
     files.mk      the lists of sources, for the mkfiles of who
                   builds them
     test/         tests of what C++'s own tests don't reach

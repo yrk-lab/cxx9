@@ -7,3 +7,6 @@ CXXRT=abort ctype exit langinfo locale math memalign misc net netproc\
 # are linked as objects, not from the library.
 CXXEDG=atomic builtin libthread state
 CXXCLANG=atexit libthread noinit unwind
+# llvm-cbe's; it also takes edg/atomic, clang/atexit and clang/callmain,
+# and catch.cpp, which is translated with libc++abi.
+CXXCBE=eh

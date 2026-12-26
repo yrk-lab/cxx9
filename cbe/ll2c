@@ -1,0 +1,43 @@
+#!/bin/bash
+# ll2c [llvm-cbe's options] name.ll dir
+#
+# Translate LLVM IR, from clang --target=x86_64-unknown-plan9-kencc -S
+# -emit-llvm, to C for Plan 9's compilers: dir/name.c, and dir/name.i.c
+# with the functions that its exceptions go through (eh.h).
+# $llvm is where opt and llvm-cbe are, both of LLVM 23.
+set -o pipefail
+llvm=${llvm:+$llvm/}
+here=$(dirname "$0")
+opts=()
+while [ $# -gt 2 ]; do
+	opts+=("$1")
+	shift
+done
+if [ $# -ne 2 ]; then
+	echo "usage: ll2c [llvm-cbe's options] name.ll dir" >&2
+	exit 1
+fi
+name=$(basename "$1" .ll)
+t=$(mktemp -d) || exit 1
+trap 'rm -rf "$t"' EXIT
+
+# Debugging information is in the way of what reads the text after it;
+# __THREW__ is each thread's by another way (include/cbe.h); and the
+# calling conventions are the C compiler's own.
+"${llvm}opt" -wasm-lower-em-ehsjlj -enable-emscripten-cxx-exceptions -S -o - "$1" |
+	sed -E '/^!/!{
+		s/, ![a-z_.]+ ![0-9]+//g
+		s/ !dbg ![0-9]+ / /
+	}
+	/^@__(THREW__|threwValue) = /s/ thread_local / /
+	s/ (cc99|arm_[a-z_]*cc) / /g' >"$t/1.ll" &&
+python3 "$here/pmf.py" "$t/1.ll" "$t/2.ll" >/dev/null &&
+python3 "$here/mkinvoke.py" "$t/2.ll" "$t/3.ll" "$2/$name.i.c" &&
+{
+	echo '#include <cbe.h>'
+	"${llvm}llvm-cbe" -emulated-tls -cbe-explicit-padding -cbe-plan9 \
+		-cbe-plan9-unit="${name//[^a-zA-Z0-9_]/_}_c" "${opts[@]}" "$t/3.ll" -o -
+} >"$2/$name.c" || {
+	rm -f "$2/$name.c"
+	exit 1
+}

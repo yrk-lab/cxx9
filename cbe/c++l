@@ -1,0 +1,78 @@
+#!/bin/rc
+# c++l [-o out] [the linker's options] file...
+#
+# Link a C++ program that llvm-cbe made C of, as clang/c++l does one of
+# clang's.  Here a file's constructors are called by a function
+# __p9_ctors_name_c, or __p9_ctors_name_c_priority for those with an
+# init_priority: link once, see which came along, and link again with a
+# table of them.  $CXXLIB has callmain.$O and libc++.a.
+rfork en
+eval `{grep '^O=' /$objtype/mkfile}
+lib=$CXXLIB
+out=$O.out
+args=()
+while(! ~ $#* 0){
+	switch($1){
+	case -o
+		out=$2
+		shift
+	case *
+		args=($args $1)
+	}
+	shift
+}
+tmp=/tmp/c++l.$pid
+fn sigexit { rm -f $tmp.* }
+fn sigint { exit interrupted }
+
+# the constructors that nm found in the program (out), by priority, then in
+# the order of the objects given (obj), those from libraries first
+fn table {
+	awk '
+	function put(name, i,	a, n) {
+		n = split(name, a, "_")
+		print (a[n] ~ /^[0-9]+$/ ? a[n] : 65535), i, name
+	}
+	$1 == "out" && $NF == "pthread_create" { threads = 1 }
+	$NF !~ /^__p9_ctors_/ { next }
+	$1 == "out" { linked[$NF] = 1; next }
+	linked[$NF] {
+		put($NF, ++n)
+		delete linked[$NF]
+	}
+	END {
+		for(i in linked)
+			put(i, 0)
+		if(threads)
+			print -1
+	}' | sort -n +0 -1 +1 -2 | awk '
+	$1 < 0 { threads = 1; next }
+	{ t[n++] = $3 }
+	END {
+		print "typedef void (*Fn)(void);"
+		for(i = 0; i < n; i++)
+			print "extern void " t[i] "(void);"
+		print "static Fn ctors[] = {"
+		for(i = 0; i < n; i++)
+			print "\t" t[i] ","
+		print "\t0,\n};\nFn *_cxxinit[] = {ctors, 0};"
+		if(threads)
+			print "extern void __cxx_runmain(void (*)(void*), void*);"
+		print "void (*_cxxrunmain)(void (*)(void*), void*) = " \
+			(threads ? "__cxx_runmain;" : "0;")
+		print "struct Libthread *_cxxlt = 0;"
+	}' >$tmp.c
+	$O^c -o $tmp.$O $tmp.c || exit compile
+}
+
+table </dev/null
+$O^l -o $tmp.out $lib/callmain.$O $tmp.$O $args $lib/libc++.a || exit link
+objs=()
+for(i in $args)
+	if(test -f $i && ! ~ $i *.a)
+		objs=($objs $i)
+{
+	nm $tmp.out | sed 's/^/out /'
+	nm $objs | sed 's/^/obj /'
+} | table
+$O^l -o $out $lib/callmain.$O $tmp.$O $args $lib/libc++.a
