@@ -73,6 +73,22 @@ A program of libthread's works too: its entry is threadmain, and
 std::thread's processes come from proccreate.  _cxxlt (rt/cxx.h) is
 what then differs.
 
+## Sockets
+
+rt/net.c has BSD sockets over /net: TCP, connect with or without
+waiting, select, and names through /net/cs.  A process for each
+connection reads into a buffer, and select looks at the buffers every
+5 ms.  There is no UDP yet and sockets are asked for as AF_INET; a
+listening one takes IPv6 calls too.
+
+In C, bind, listen, accept, send, recv and close are macros
+(sys/socket.h says why).  C++ has overloads of the first five, and
+calls closesocket for close.
+
+A C program with another C library can use the sockets without the
+rest: it compiles rt/net.c, puts include after its own headers, and
+defines __errno and __cxx_netproc, which rt/netproc.c does here.
+
 ## Tests
 
 On Plan 9:
@@ -87,7 +103,7 @@ and plan9/test/kencc/cxx.rc in the llvm-project fork.
 
 ## Not there
 
-- poll and select: nothing here waits for several files at once.
+- poll, and select for anything but sockets.
 - Locales other than "C".
 - Process-wide getrusage: a thread is a process, and it gives the
   calling one's.

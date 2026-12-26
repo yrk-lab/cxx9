@@ -8,7 +8,7 @@
 
 cxx=edg
 SYS=9front
-TESTS=threads
+TESTS=threads net
 
 <../files.mk
 
