@@ -8,6 +8,8 @@
 /* POSIX clocks (rt/time.c): both are nsec's */
 #define CLOCK_REALTIME	0
 #define CLOCK_MONOTONIC	1
+#define CLOCK_PROCESS_CPUTIME_ID	2
+#define CLOCK_THREAD_CPUTIME_ID	3
 
 /*
  * The native libc has time, gmtime, localtime, asctime and ctime
@@ -44,6 +46,9 @@ char*	asctime(const struct tm*);
 char*	ctime(const time_t*);
 struct tm*	gmtime(const time_t*);
 struct tm*	localtime(const time_t*);
+struct tm*	gmtime_r(const time_t*, struct tm*);
+struct tm*	localtime_r(const time_t*, struct tm*);
+time_t	timegm(struct tm*);
 size_t	strftime(char*, size_t, const char*, const struct tm*);
 #ifdef __cplusplus
 }

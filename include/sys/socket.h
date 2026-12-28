@@ -31,12 +31,7 @@ typedef unsigned short	sa_family_t;
 #define SHUT_WR	1
 #define SHUT_RDWR	2
 
-/* fcntl knows only a socket's flags, and of those O_NONBLOCK */
-#define F_GETFL	3
-#define F_SETFL	4
-#ifndef O_NONBLOCK
-#define O_NONBLOCK	04000
-#endif
+#include <fcntl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,7 +56,6 @@ int	getpeername(int, struct sockaddr*, socklen_t*);
 long	sendto(int, const void*, long, int, const struct sockaddr*, socklen_t);
 long	recvfrom(int, void*, long, int, struct sockaddr*, socklen_t*);
 int	closesocket(int);
-int	fcntl(int, int, ...);
 int	__cxx_bind(int, const struct sockaddr*, socklen_t);
 int	__cxx_listen(int, int);
 int	__cxx_accept(int, struct sockaddr*, socklen_t*);

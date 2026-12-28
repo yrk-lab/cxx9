@@ -35,6 +35,8 @@ enum
 	Afinet		= 2,
 	Afinet6		= 10,
 	Sockstream	= 1,
+	Fgetfd		= 1,
+	Fsetfd		= 2,
 	Sockdgram	= 2,
 	Protocoltcp	= 6,
 	Protocoludp	= 17,
@@ -925,9 +927,13 @@ fcntl(int fd, int cmd, ...)
 	va_list arg;
 	int v;
 
+	/* a file's: no flags, and close-on-exec is fixed at open */
 	if((s = getsock(fd)) == nil)
-		return seterrno(Einval);
+		return cmd == Fgetfd || cmd == Fsetfd || cmd == Fgetfl || cmd == Fsetfl ? 0 : seterrno(Einval);
 	switch(cmd){
+	case Fgetfd:
+	case Fsetfd:
+		return 0;
 	case Fgetfl:
 		return s->nonblock ? Ononblock : 0;
 	case Fsetfl:

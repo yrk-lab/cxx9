@@ -27,6 +27,16 @@
 #define AT_FDCWD	(-100)
 #define AT_REMOVEDIR	0x200
 
+/*
+ * fcntl (rt/net.c) knows a socket's O_NONBLOCK; a file has no flags
+ * and close-on-exec is fixed when it is opened
+ */
+#define F_GETFD	1
+#define F_SETFD	2
+#define F_GETFL	3
+#define F_SETFL	4
+#define FD_CLOEXEC	1
+
 /* not libc's: goken's Linux-hosted one has an openat */
 #define openat	__cxx_openat
 
@@ -35,6 +45,7 @@ extern "C" {
 #endif
 int	__cxx_open(const char*, int, mode_t);
 int	openat(int, const char*, int, ...);
+int	fcntl(int, int, ...);
 #ifdef __cplusplus
 }
 #endif

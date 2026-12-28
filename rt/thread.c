@@ -371,6 +371,13 @@ pthread_attr_getstacksize(Attr *a, usize *size)
 	return 0;
 }
 
+/* a thread's stack is its own: one given cannot be used */
+int
+pthread_attr_setstack(Attr*, void*, usize)
+{
+	return Einval;
+}
+
 int
 pthread_attr_getstack(Attr *a, void **stk, usize *size)
 {

@@ -44,6 +44,17 @@ ssize_t	readlink(const char*, char*, size_t);
 int	truncate(const char*, off_t);
 int	ftruncate(int, off_t);
 long	pathconf(const char*, int);
+int	getpid(void);
+int	getppid(void);
+unsigned int	sleep(unsigned int) __asm__("__cxx_sleep");
+int	usleep(unsigned int);
+int	gethostname(char*, size_t);
+uid_t	geteuid(void);
+gid_t	getgid(void);
+gid_t	getegid(void);
+int	getpagesize(void);
+int	fsync(int);
+int	fdatasync(int);
 /* the native ones (zlib) */
 long	read(int, void*, long);
 long	write(int, const void*, long);

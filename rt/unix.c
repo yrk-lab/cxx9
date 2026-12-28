@@ -158,3 +158,63 @@ dlerror(void)
 {
 	return "no shared libraries on Plan 9";
 }
+
+/* unistd.h: sleep in seconds; libc's sleep takes milliseconds */
+uint
+__cxx_sleep(uint s)
+{
+	sleep(s*1000);
+	return 0;
+}
+
+int
+usleep(uint us)
+{
+	sleep((us + 999) / 1000);
+	return 0;
+}
+
+int
+gethostname(char *name, usize n)
+{
+	char *s;
+
+	if(n == 0)
+		return -1;
+	s = sysname();
+	if(s == nil)
+		s = "plan9";
+	strncpy(name, s, n);
+	name[n-1] = 0;
+	return 0;
+}
+
+uint geteuid(void) { return 0; }
+uint getgid(void) { return 0; }
+uint getegid(void) { return 0; }
+
+int
+getpagesize(void)
+{
+	return 4096;
+}
+
+/* a write is the file server's when it returns */
+int
+fsync(int)
+{
+	return 0;
+}
+
+int
+fdatasync(int)
+{
+	return 0;
+}
+
+/* sys/file.h: there are no locks */
+int
+flock(int, int)
+{
+	return 0;
+}
