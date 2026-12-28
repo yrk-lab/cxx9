@@ -1,6 +1,6 @@
 /*
  * The rest of the ISO C library for the include/ headers: assert,
- * signal, fenv, inttypes, and the restartable multibyte functions
+ * fenv, inttypes, and the restartable multibyte functions
  * of uchar.h and wchar.h.  Multibyte is UTF-8; wchar_t is a 32-bit
  * int, as a Rune, char16_t UTF-16.
  */
@@ -12,7 +12,6 @@ extern uvlong __cxx_strtoull(char*, char**, int);
 
 typedef struct Mbstate Mbstate;
 typedef struct Imaxdiv Imaxdiv;
-typedef void (*Sigfn)(int);
 
 /* mbstate_t of include/uchar.h */
 struct Mbstate
@@ -31,16 +30,11 @@ enum
 {
 	EOF	= -1,
 	EILSEQ	= 84,
-	SIGABRT	= 6,
-	Nsig	= 32,
 	Low	= -1,		/* Mbstate.n */
 	High	= -2,
 };
 
 #define	WEOF	((uint)~0)
-#define	SIGDFL	((Sigfn)0)
-#define	SIGIGN	((Sigfn)1)
-#define	SIGERR	((Sigfn)-1)
 
 extern int	*__errno(void);
 
@@ -49,46 +43,6 @@ __assert_fail(char *e, char *file, int line)
 {
 	fprint(2, "%s:%d: assertion failed: %s\n", file, line, e);
 	abort();
-}
-
-/*
- * signal and raise: Plan 9 has notes, not signals, so a handler
- * runs only when raise calls it.
- */
-static Sigfn	handlers[Nsig];
-
-Sigfn
-signal(int sig, Sigfn f)
-{
-	Sigfn old;
-
-	if(sig <= 0 || sig >= Nsig || f == SIGERR)
-		return SIGERR;
-	old = handlers[sig];
-	handlers[sig] = f;
-	return old;
-}
-
-int
-raise(int sig)
-{
-	char buf[32];
-	Sigfn f;
-
-	if(sig <= 0 || sig >= Nsig)
-		return -1;
-	f = handlers[sig];
-	if(f == SIGIGN)
-		return 0;
-	if(f == SIGDFL){
-		if(sig == SIGABRT)
-			abort();
-		snprint(buf, sizeof buf, "signal %d", sig);
-		_exits(buf);
-	}
-	handlers[sig] = SIGDFL;
-	(*f)(sig);
-	return 0;
 }
 
 /* fenv.h: round to nearest, no exceptions */

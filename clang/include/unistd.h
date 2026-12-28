@@ -48,6 +48,13 @@ long	pathconf(const char*, int);
 long	read(int, void*, long);
 long	write(int, const void*, long);
 int	pipe(int*);
+int	dup(int) __asm__("__cxx_dup");
+int	dup2(int, int);
+int	fork(void);
+int	setsid(void);
+int	execvp(const char*, char *const*);
+void	_exit(int);
+unsigned int	getuid(void);
 off_t	lseek(int, off_t, int) __asm__("seek");
 #ifdef __cplusplus
 }

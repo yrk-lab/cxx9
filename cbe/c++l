@@ -5,17 +5,24 @@
 # clang's.  Here a file's constructors are called by a function
 # __p9_ctors_name_c, or __p9_ctors_name_c_priority for those with an
 # init_priority: link once, see which came along, and link again with a
-# table of them.  $CXXLIB has callmain.$O and libc++.a.
+# table of them.  $CXXLIB has callmain.$O, on 9legacy main9legacy.$O
+# too, and libc++.a.
 rfork en
 eval `{grep '^O=' /$objtype/mkfile}
 lib=$CXXLIB
+start=$lib/callmain.$O
+if(test -f $lib/main9legacy.$O)
+	start=($start $lib/main9legacy.$O)
 out=$O.out
 args=()
+opts=()
 while(! ~ $#* 0){
 	switch($1){
 	case -o
 		out=$2
 		shift
+	case -*
+		opts=($opts $1)
 	case *
 		args=($args $1)
 	}
@@ -66,7 +73,7 @@ fn table {
 }
 
 table </dev/null
-$O^l -o $tmp.out $lib/callmain.$O $tmp.$O $args $lib/libc++.a || exit link
+$O^l $opts -o $tmp.out $start $tmp.$O $args $lib/libc++.a || exit link
 objs=()
 for(i in $args)
 	if(test -f $i && ! ~ $i *.a)
@@ -75,4 +82,4 @@ for(i in $args)
 	nm $tmp.out | sed 's/^/out /'
 	nm $objs | sed 's/^/obj /'
 } | table
-$O^l -o $out $lib/callmain.$O $tmp.$O $args $lib/libc++.a
+$O^l $opts -o $out $start $tmp.$O $args $lib/libc++.a

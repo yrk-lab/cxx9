@@ -1,0 +1,495 @@
+--- a/sys/include/mach.h
++++ b/sys/include/mach.h
+@@ -302,6 +302,7 @@
+ int		nextar(Biobuf*, int, char*);
+ Map*		newmap(Map*, int);
+ void		objtraverse(void(*)(Sym*, void*), void*);
++int		objdupok(Sym*);
+ int		objtype(Biobuf*, char**);
+ uvlong		pc2sp(uvlong);
+ long		pc2line(uvlong);
+--- a/sys/man/1/ar
++++ b/sys/man/1/ar
+@@ -157,6 +157,15 @@
+ .I key
+ is specified or when the table of contents is
+ explicitly moved or deleted.
++If two members define the same text symbol,
++.I ar
++leaves the archive unchanged,
++unless the later definition was compiled with
++.B #pragma
++.B dupok
++(see
++.IR 2c (1));
++the table of contents then lists only the first.
+ .SH EXAMPLE
+ .TP
+ .L
+--- a/sys/man/1/2c
++++ b/sys/man/1/2c
+@@ -386,6 +386,20 @@
+ the compiler will generate signatures.
+ .TP
+ \-
++The directive
++.EX
++    #pragma dupok \fIname\fP
++.EE
++lets the global function or variable
++.I name
++be defined in more than one object file:
++the loader keeps one definition and ignores the others,
++which must be the same.
++It is for code generated from languages,
++such as C++, that define the same inline function
++or table in every file that uses it.
++.TP
++\-
+ The C++ comment
+ .RB ( //
+ to end of line)
+--- a/sys/src/cmd/cc/cc.h
++++ b/sys/src/cmd/cc/cc.h
+@@ -94,6 +94,7 @@
+ 	char	sym;
+ 	char	aused;
+ 	char	sig;
++	char	dupok;
+ };
+ #define	S	((Sym*)0)
+ 
+@@ -725,6 +726,7 @@
+ void	pragfpround(void);
+ void pragprofile(void);
+ void	pragincomplete(void);
++void	pragdupok(void);
+ 
+ /*
+  * calls to machine depend part
+--- a/sys/src/cmd/cc/dpchk.c
++++ b/sys/src/cmd/cc/dpchk.c
+@@ -424,6 +424,24 @@
+ 			print("%4ld: fproundflg off\n", lineno);
+ }
+ 
++/*
++ * #pragma dupok name: the loader may see name defined in more than
++ * one object, and keeps one (C++'s inline functions, vtables)
++ */
++void
++pragdupok(void)
++{
++	Sym *s;
++
++	s = getsym();
++	if(s == nil)
++		yyerror("missing name in pragma dupok");
++	else
++		s->dupok = 1;
++	while(getnsc() != '\n')
++		;
++}
++
+ void
+ pragprofile(void)
+ {
+--- a/sys/src/cmd/cc/macbody
++++ b/sys/src/cmd/cc/macbody
+@@ -735,6 +735,10 @@
+ 		pragincomplete();
+ 		return;
+ 	}
++	if(s && strcmp(s->name, "dupok") == 0) {
++		pragdupok();
++		return;
++	}
+ 	while(getnsc() != '\n')
+ 		;
+ 	return;
+--- a/sys/src/cmd/6c/txt.c
++++ b/sys/src/cmd/6c/txt.c
+@@ -1467,6 +1467,8 @@
+ 	p->from.type = D_EXTERN;
+ 	p->from.sym = s;
+ 	p->from.scale = (profileflg ? 0 : NOPROF);
++	if(s->dupok && (a == ATEXT || a == AGLOBL))
++		p->from.scale |= DUPOK;
+ 	if(s->class == CSTATIC)
+ 		p->from.type = D_STATIC;
+ 	naddr(n, &p->to);
+--- a/sys/src/cmd/6l/asm.c
++++ b/sys/src/cmd/6l/asm.c
+@@ -80,6 +80,8 @@
+ 	}
+ }
+ 
++static Prog*	sortdata(Prog*);
++
+ void
+ asmb(void)
+ {
+@@ -149,6 +151,7 @@
+ 		textsize = INITDAT;
+ 	}
+ 
++	datap = sortdata(datap);
+ 	for(v = 0; v < datsize; v += sizeof(buf)-Dbufslop) {
+ 		if(datsize-v > sizeof(buf)-Dbufslop)
+ 			datblk(v, sizeof(buf)-Dbufslop);
+@@ -291,6 +294,44 @@
+ 	cbc = sizeof(buf.cbuf);
+ }
+ 
++static vlong
++dataddr(Prog *p)
++{
++	return p->from.sym->value + p->from.offset;
++}
++
++/*
++ * by address, for datblk: a stable merge sort
++ */
++static Prog*
++sortdata(Prog *l)
++{
++	Prog *a, *b, *head, **tail;
++
++	if(l == P || l->link == P)
++		return l;
++	a = l;
++	for(b = l->link; b != P && b->link != P; b = b->link->link)
++		a = a->link;
++	b = a->link;
++	a->link = P;
++	a = sortdata(l);
++	b = sortdata(b);
++	tail = &head;
++	while(a != P && b != P)
++		if(dataddr(b) < dataddr(a)) {
++			*tail = b;
++			tail = &b->link;
++			b = b->link;
++		} else {
++			*tail = a;
++			tail = &a->link;
++			a = a->link;
++		}
++	*tail = a != P ? a : b;
++	return head;
++}
++
+ void
+ datblk(long s, long n)
+ {
+@@ -307,15 +348,19 @@
+ 		c = p->from.scale;
+ 		i = 0;
+ 		if(l < 0) {
+-			if(l+c <= 0)
++			if(l+c <= 0) {
++				/* sorted: no later block needs it */
++				if(p == datap)
++					datap = p->link;
+ 				continue;
++			}
+ 			while(l < 0) {
+ 				l++;
+ 				i++;
+ 			}
+ 		}
+ 		if(l >= n)
+-			continue;
++			break;
+ 		if(p->as != AINIT && p->as != ADYNT && !p->from.sym->dupok) {
+ 			for(j=l+(c-i)-1; j>=l; j--)
+ 				if(buf.dbuf[j]) {
+--- a/sys/src/cmd/6l/pass.c
++++ b/sys/src/cmd/6l/pass.c
+@@ -303,17 +303,22 @@
+ patch(void)
+ {
+ 	long c;
+-	Prog *p, *q;
++	Prog *p, *q, **bypc;
+ 	Sym *s;
+ 	long vexit;
+ 
+ 	if(debug['v'])
+-		Bprint(&bso, "%5.2f mkfwd\n", cputime());
+-	Bflush(&bso);
+-	mkfwd();
+-	if(debug['v'])
+ 		Bprint(&bso, "%5.2f patch\n", cputime());
+ 	Bflush(&bso);
++	bypc = malloc(pc*sizeof(Prog*));
++	if(bypc == nil) {
++		diag("out of memory");
++		errorexit();
++	}
++	memset(bypc, 0, pc*sizeof(Prog*));
++	for(p = firstp; p != P; p = p->link)
++		if(p->pc >= 0 && p->pc < pc && bypc[p->pc] == P)
++			bypc[p->pc] = p;
+ 	s = lookup("exit", 0);
+ 	vexit = s->value;
+ 	for(p = firstp; p != P; p = p->link) {
+@@ -344,16 +349,9 @@
+ 		if(p->to.type != D_BRANCH || p->pcond == UP)
+ 			continue;
+ 		c = p->to.offset;
+-		for(q = firstp; q != P;) {
+-			if(q->forwd != P)
+-			if(c >= q->forwd->pc) {
+-				q = q->forwd;
+-				continue;
+-			}
+-			if(c == q->pc)
+-				break;
+-			q = q->link;
+-		}
++		q = P;
++		if(c >= 0 && c < pc)
++			q = bypc[c];
+ 		if(q == P) {
+ 			diag("branch out of range in %s\n%P", TNAME, p);
+ 			p->to.type = D_NONE;
+@@ -373,40 +371,6 @@
+ 		}
+ 	}
+ }
+-
+-#define	LOG	5
+-void
+-mkfwd(void)
+-{
+-	Prog *p;
+-	int i;
+-	long dwn[LOG], cnt[LOG];
+-	Prog *lst[LOG];
+-
+-	for(i=0; i<LOG; i++) {
+-		if(i == 0)
+-			cnt[i] = 1; else
+-			cnt[i] = LOG * cnt[i-1];
+-		dwn[i] = 1;
+-		lst[i] = P;
+-	}
+-	i = 0;
+-	for(p = firstp; p != P; p = p->link) {
+-		if(p->as == ATEXT)
+-			curtext = p;
+-		i--;
+-		if(i < 0)
+-			i = LOG-1;
+-		p->forwd = P;
+-		dwn[i]--;
+-		if(dwn[i] <= 0) {
+-			dwn[i] = cnt[i];
+-			if(lst[i] != P)
+-				lst[i]->forwd = p;
+-			lst[i] = p;
+-		}
+-	}
+-}
+ 
+ Prog*
+ brloop(Prog *p)
+--- a/sys/src/cmd/ar.c
++++ b/sys/src/cmd/ar.c
+@@ -572,6 +572,11 @@
+ 	as->name = armalloc(n+1);
+ 	strcpy(as->name, s->name);
+ 	if(s->type == 'T' && duplicate(as->name)) {
++		if(objdupok(s)) {	/* one index entry is enough */
++			free(as->name);
++			free(as);
++			return;
++		}
+ 		dupfound = 1;
+ 		fprint(2, "duplicate text symbol: %s\n", as->name);
+ 		free(as->name);
+--- a/sys/src/libmach/6obj.c
++++ b/sys/src/libmach/6obj.c
+@@ -13,6 +13,7 @@
+ {
+ 	char	sym;
+ 	char	flags;
++	uchar	scale;
+ };
+ static	Addr	addr(Biobuf*);
+ static	char	type2char(int);
+@@ -77,6 +78,7 @@
+ 	skip(bp, 4);		/* lineno(4) */
+ 	a = addr(bp);
+ 	addr(bp);
++	p->dupok = (a.scale & DUPOK) != 0;
+ 	if(!(a.flags & T_SYM))
+ 		p->kind = aNone;
+ 	p->sym = a.sym;
+@@ -94,8 +96,11 @@
+ 	off = 0;
+ 	a.sym = -1;
+ 	a.flags = Bgetc(bp);			/* flags */
+-	if(a.flags & T_INDEX)
+-		skip(bp, 2);
++	a.scale = 0;
++	if(a.flags & T_INDEX){
++		skip(bp, 1);		/* index */
++		a.scale = Bgetc(bp);
++	}
+ 	if(a.flags & T_OFFSET){
+ 		l = Bgetc(bp);
+ 		l |= Bgetc(bp) << 8;
+--- a/sys/src/libmach/5obj.c
++++ b/sys/src/libmach/5obj.c
+@@ -68,7 +68,9 @@
+ 		p->kind = aText;
+ 	else if(as == AGLOBL)
+ 		p->kind = aData;
+-	skip(bp, 6);		/* scond(1), reg(1), lineno(4) */
++	skip(bp, 1);		/* scond(1) */
++	p->dupok = (Bgetc(bp) & DUPOK) != 0;	/* reg(1) */
++	skip(bp, 4);		/* lineno(4) */
+ 	a = addr(bp);
+ 	addr(bp);
+ 	if(a.type != D_OREG || a.name != D_STATIC && a.name != D_EXTERN)
+--- a/sys/src/libmach/7obj.c
++++ b/sys/src/libmach/7obj.c
+@@ -71,6 +71,7 @@
+ 	else if(as == AGLOBL)
+ 		p->kind = aData;
+ 	n = (uchar)Bgetc(bp);	/* reg and flag (1) */
++	p->dupok = (n & DUPOK) != 0;
+ 	skip(bp, 4);		/* lineno(4) */
+ 	a = addr(bp);
+ 	if(n & 0x40)
+--- a/sys/src/libmach/8obj.c
++++ b/sys/src/libmach/8obj.c
+@@ -13,6 +13,7 @@
+ {
+ 	char	sym;
+ 	char	flags;
++	uchar	scale;
+ };
+ static	Addr	addr(Biobuf*);
+ static	char	type2char(int);
+@@ -77,6 +78,7 @@
+ 	skip(bp, 4);		/* lineno(4) */
+ 	a = addr(bp);
+ 	addr(bp);
++	p->dupok = (a.scale & DUPOK) != 0;
+ 	if(!(a.flags & T_SYM))
+ 		p->kind = aNone;
+ 	p->sym = a.sym;
+@@ -93,8 +95,11 @@
+ 	off = 0;
+ 	a.sym = -1;
+ 	a.flags = Bgetc(bp);			/* flags */
+-	if(a.flags & T_INDEX)
+-		skip(bp, 2);
++	a.scale = 0;
++	if(a.flags & T_INDEX){
++		skip(bp, 1);		/* index */
++		a.scale = Bgetc(bp);
++	}
+ 	if(a.flags & T_OFFSET){
+ 		off = Bgetc(bp);
+ 		off |= Bgetc(bp) << 8;
+--- a/sys/src/libmach/obj.c
++++ b/sys/src/libmach/obj.c
+@@ -70,6 +70,7 @@
+ {
+ 	struct	Sym 	s;
+ 	struct	Symtab	*next;
++	int	dupok;		/* defined with DUPOK */
+ };
+ 
+ static	Symtab *hash[NHASH];
+@@ -79,6 +80,7 @@
+ static	void	objreset(void);
+ static	void	objlookup(int, char *, int, uint);
+ static	void 	objupdate(int, int);
++static	void	objsetdupok(int);
+ 
+ int
+ objtype(Biobuf *bp, char **name)
+@@ -123,7 +125,7 @@
+ 	if (objtype < 0 || objtype >= Maxobjtype || obj[objtype].is == 0)
+ 		return 1;
+ 	objreset();
+-	while ((*obj[objtype].read)(bp, &p))
++	for(p.dupok = 0; (*obj[objtype].read)(bp, &p); p.dupok = 0)
+ 		if (!processprog(&p, 1))
+ 			return 0;
+ 	return 1;
+@@ -137,7 +139,7 @@
+ 	if (objtype < 0 || objtype >= Maxobjtype || obj[objtype].is == 0)
+ 		return 1;
+ 	objreset();
+-	while ((*obj[objtype].read)(bp, &p) && Boffset(bp) < end)
++	for(p.dupok = 0; (*obj[objtype].read)(bp, &p) && Boffset(bp) < end; p.dupok = 0)
+ 		if (!processprog(&p, doautos))
+ 			return 0;
+ 	return 1;
+@@ -163,9 +165,13 @@
+ 		break;
+ 	case aText:
+ 		objupdate(p->sym, 'T');
++		if(p->dupok)
++			objsetdupok(p->sym);
+ 		break;
+ 	case aData:
+ 		objupdate(p->sym, 'D');
++		if(p->dupok)
++			objsetdupok(p->sym);
+ 		break;
+ 	default:
+ 		break;
+@@ -235,6 +241,7 @@
+ 	sp->s.type = type;
+ 	sp->s.sig = sig;
+ 	sp->s.value = islocal(type) ? MAXOFF : 0;
++	sp->dupok = 0;
+ 	names[id] = &sp->s;
+ 	sp->next = hash[h];
+ 	hash[h] = sp;
+@@ -284,6 +291,28 @@
+ }
+ 
+ /*
++ * note a global text or data symbol defined with DUPOK
++ */
++static void
++objsetdupok(int id)
++{
++	Sym *s;
++
++	s = names[id];
++	if (s && s->name[0])
++		((Symtab*)s)->dupok = 1;
++}
++
++/*
++ * was a symbol from objtraverse defined with DUPOK?
++ */
++int
++objdupok(Sym *s)
++{
++	return ((Symtab*)s)->dupok;
++}
++
++/*
+  * look for the next file in an archive
+  */
+ int
+--- a/sys/src/libmach/obj.h
++++ b/sys/src/libmach/obj.h
+@@ -19,6 +19,7 @@
+ 	char	sym;		/* index of symbol's name */
+ 	char	*id;		/* name for the symbol, if it introduces one */
+ 	uint	sig;		/* type signature for symbol */
++	char	dupok;		/* aText, aData: duplicates allowed */
+ };
+ 
+ #define UNKNOWN	'?'

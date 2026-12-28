@@ -115,6 +115,7 @@ double __builtin_floorl(double x) { return floor(x); }
 
 /* the library functions; long double is double */
 extern double trunc(double), round(double), hypot(double, double), copysign(double, double);
+extern float modff(float, float*);
 double __builtin_fabs(double x) { return fabs(x); }
 float __builtin_fabsf(float x) { return fabs(x); }
 double __builtin_fabsl(double x) { return fabs(x); }
@@ -158,6 +159,8 @@ double __builtin_hypot(double x, double y) { return hypot(x, y); }
 float __builtin_hypotf(float x, float y) { return hypot(x, y); }
 double __builtin_copysign(double x, double y) { return copysign(x, y); }
 float __builtin_copysignf(float x, float y) { return copysign(x, y); }
+float __builtin_modff(float x, float *i) { return modff(x, i); }
+vlong __builtin_llabs(vlong n) { return n < 0 ? -n : n; }
 long __builtin_expect(long x, long) { return x; }
 
 char*

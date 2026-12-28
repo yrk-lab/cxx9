@@ -19,4 +19,9 @@ int	utimes(const char*, const struct timeval*);
 }
 #endif
 
+/* fd_set and select, as others' has them; in C, #include <sys/select.h> */
+#ifdef __cplusplus
+#include <sys/select.h>
+#endif
+
 #endif

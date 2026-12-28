@@ -22,5 +22,6 @@ typedef long long	blkcnt_t;
 typedef unsigned long long	fsblkcnt_t;
 typedef unsigned long long	fsfilcnt_t;
 typedef int	pid_t;
+typedef unsigned int	uint;	/* as BSD has it, and u.h */
 
 #endif

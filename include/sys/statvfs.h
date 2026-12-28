@@ -1,6 +1,6 @@
 /*
  * POSIX sys/statvfs.h.  Plan 9 has no general way to ask a file
- * server its size: statvfs fails with ENOSYS (rt/posix.c).
+ * server its size: every one is said to have 2 GB free of 4 (rt/posix.c).
  */
 #ifndef __CXX_SYS_STATVFS_H
 #define __CXX_SYS_STATVFS_H

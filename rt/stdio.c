@@ -68,6 +68,10 @@ int	fputc(int, FILE*);
 int	ungetc(int, FILE*);
 usize	fwrite(void*, usize, usize, FILE*);
 
+/* cxx.h's */
+long	(*__cxx_stdinread)(void*, long);
+void	(*__cxx_stdoutcopy)(char*, long);
+
 static int	atexitdone;
 
 static void
@@ -98,6 +102,14 @@ getbuf(FILE *f)
 	f->size = 1;
 }
 
+static long
+writef(FILE *f, uchar *p, long n)
+{
+	if(f->fd == 1 && __cxx_stdoutcopy != nil)
+		__cxx_stdoutcopy((char*)p, n);
+	return write(f->fd, p, n);
+}
+
 static int
 flushw(FILE *f)
 {
@@ -111,7 +123,7 @@ flushw(FILE *f)
 		return 0;
 	if(f->flags & Fappend)
 		seek(f->fd, 0, 2);
-	if(write(f->fd, f->buf, n) != n){
+	if(writef(f, f->buf, n) != n){
 		f->flags |= Ferr;
 		return EOF;
 	}
@@ -178,7 +190,10 @@ fill(FILE *f)
 	for(g = files; g < files+Nfile; g++)
 		if((g->flags & Fused) && g->mode != IOFBF && g->state == Wr)
 			flushw(g);
-	n = read(f->fd, f->buf, f->size);
+	if(f->fd == 0 && __cxx_stdinread != nil)
+		n = __cxx_stdinread(f->buf, f->size);
+	else
+		n = read(f->fd, f->buf, f->size);
 	if(n <= 0){
 		f->flags |= n == 0 ? Feof : Ferr;
 		return EOF;
@@ -431,7 +446,7 @@ fwrite(void *a, usize size, usize n, FILE *f)
 		if(f->flags & Fappend)
 			seek(f->fd, 0, 2);
 		while(left > 0){
-			w = write(f->fd, p, left > 0x40000000 ? 0x40000000 : left);
+			w = writef(f, p, left > 0x40000000 ? 0x40000000 : left);
 			if(w <= 0){
 				f->flags |= Ferr;
 				return (total-left)/size;

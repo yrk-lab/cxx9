@@ -15,6 +15,16 @@ extern void	**__cxx_tls;		/* proc.c: a slot private to each process */
 extern void*	__cxx_state(void);	/* thread.c: this thread's state */
 extern void	__cxx_runmain(void (*)(void*), void*);
 extern int	__cxx_semdown(long*, vlong);
+extern void	__cxx_noteinit(void);	/* signal.c: from __cxx_procmain */
+
+/*
+ * What a program can do its own way; nil if it doesn't.  They have no
+ * value in the library, so a program can define them with one.  net.c
+ * has two more, __cxx_netbatch and __cxx_stdinready.
+ */
+extern long	(*__cxx_stdinread)(void*, long);	/* stdio.c: instead of a read of fd 0 */
+extern void	(*__cxx_stdoutcopy)(char*, long);	/* stdio.c: sees what fd 1 is written */
+extern void	(*__cxx_presleep)(void);		/* time.c: before nanosleep sleeps */
 
 /*
  * What a program of libthread's does its own way.  In such a program

@@ -9,8 +9,11 @@
 #include <string.h>
 #include <errno.h>
 #include <netdb.h>
+#include <arpa/inet.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -79,6 +82,100 @@ server(void)
 	return fd;
 }
 
+extern int	__cxx_netbatch;
+extern int	sleep(long);
+
+/* two UDP sockets, one bound to a port and one to whatever sendto takes */
+static void
+udp(void)
+{
+	struct sockaddr_in a, from;
+	struct sockaddr_storage any;
+	socklen_t n;
+	char buf[100], host[NI_MAXHOST], serv[NI_MAXSERV];
+	int s, c, i, k;
+
+	s = socket(AF_INET, SOCK_DGRAM, 0);
+	memset(&a, 0, sizeof a);
+	a.sin_family = AF_INET;
+	a.sin_port = htons(Port);
+	check("udp, bind", s >= 0 && bind(s, (struct sockaddr*)&a, sizeof a) == 0);
+	nonblock(s);
+	n = sizeof from;
+	check("udp, nothing", recvfrom(s, buf, sizeof buf, 0, (struct sockaddr*)&from, &n) < 0 && errno == EAGAIN);
+	c = socket(AF_INET, SOCK_DGRAM, 0);
+	check("inet_pton", inet_pton(AF_INET, "127.0.0.1", &a.sin_addr) == 1 && a.sin_addr.s_addr == htonl(INADDR_LOOPBACK)
+		&& inet_pton(AF_INET, "127.0.0", &a.sin_addr) == 0 && inet_pton(AF_INET, "::1", &a.sin_addr) == 0);
+	inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+	check("sendto", sendto(c, "one", 3, 0, (struct sockaddr*)&a, sizeof a) == 3
+		&& sendto(c, "three", 5, 0, (struct sockaddr*)&a, sizeof a) == 5);
+	check("udp, select", ready(s, 0, 5000) && ready(s, 1, 0));
+	n = sizeof from;
+	check("recvfrom", recvfrom(s, buf, sizeof buf, 0, (struct sockaddr*)&from, &n) == 3
+		&& memcmp(buf, "one", 3) == 0 && n == sizeof from && from.sin_addr.s_addr == a.sin_addr.s_addr);
+	n = sizeof any;
+	check("getsockname", getsockname(c, (struct sockaddr*)&any, &n) == 0
+		&& ((struct sockaddr_in*)&any)->sin_port == from.sin_port && from.sin_port != 0);
+	check("getnameinfo", getnameinfo((struct sockaddr*)&from, sizeof from, host, sizeof host, serv, sizeof serv,
+		NI_NUMERICHOST|NI_NUMERICSERV) == 0 && strcmp(host, "127.0.0.1") == 0 && atoi(serv) == ntohs(from.sin_port));
+	check("udp, cut short", ready(s, 0, 5000) && recvfrom(s, buf, 2, 0, 0, 0) == 2 && !ready(s, 0, 50));
+	check("udp, answer", sendto(s, "back", 4, 0, (struct sockaddr*)&from, sizeof from) == 4
+		&& recvfrom(c, buf, sizeof buf, 0, 0, 0) == 4 && memcmp(buf, "back", 4) == 0);
+
+	/* the port is free again, so the process that read it has gone */
+	close(s);
+	k = -1;
+	for(i = 0; i < 100 && k < 0; i++){
+		ready(c, 0, 20);
+		s = socket(AF_INET, SOCK_DGRAM, 0);
+		k = bind(s, (struct sockaddr*)&a, sizeof a);
+		close(s);
+	}
+	check("udp, bind again", k == 0);
+	close(c);
+}
+
+/* sends held back until the program waits */
+static void
+batch(int c, int s)
+{
+	int q;
+
+	__cxx_netbatch = 1;
+	send(c, "ab", 2, 0);
+	send(c, "cd", 2, 0);
+	sleep(300);
+	q = -1;
+	ioctl(s, FIONREAD, &q);
+	check("batch, held", q == 0);
+	check("batch, sent", ready(s, 0, 5000) && ioctl(s, FIONREAD, &q) == 0 && q == 4);
+	__cxx_netbatch = 0;
+}
+
+/* the VM's own address and the loopback */
+static void
+ifaddrs(void)
+{
+	struct ifaddrs *all, *f;
+	int lo, broad;
+
+	lo = broad = 0;
+	check("getifaddrs", getifaddrs(&all) == 0);
+	for(f = all; f != 0; f = f->ifa_next){
+		if(f->ifa_addr->sa_family != AF_INET)
+			continue;
+		if(f->ifa_flags & IFF_LOOPBACK)
+			lo++;
+		if(f->ifa_flags & IFF_BROADCAST && f->ifa_broadaddr->sa_family == AF_INET
+		&& (((struct sockaddr_in*)f->ifa_broadaddr)->sin_addr.s_addr
+			| ((struct sockaddr_in*)f->ifa_netmask)->sin_addr.s_addr) == 0xffffffff)
+			broad++;
+	}
+	freeifaddrs(all);
+	check("loopback's address", lo == 1);
+	check("a broadcast address", broad >= 1);
+}
+
 int
 main(void)
 {
@@ -87,6 +184,13 @@ main(void)
 	socklen_t n;
 	char buf[100], *big, *got;
 	int srv, c, s, i, q;
+	fd_set all;
+
+	FD_ZERO(&all);
+	FD_SET(FD_SETSIZE-1, &all);
+	check("fd_set", FD_ISSET(FD_SETSIZE-1, &all) && !FD_ISSET(FD_SETSIZE-65, &all));
+	udp();
+	ifaddrs();
 
 	check("AF_INET6 refused", socket(AF_INET6, SOCK_STREAM, 0) < 0 && errno == EAFNOSUPPORT);
 	srv = server();
@@ -116,6 +220,12 @@ main(void)
 	nonblock(s);
 	check("recv, nothing", recv(s, buf, sizeof buf, 0) < 0 && errno == EAGAIN);
 
+	batch(c, s);
+	recv(s, buf, 4, 0);
+	n = sizeof from;
+	check("getpeername", getpeername(c, (struct sockaddr*)&from, &n) == 0
+		&& ((struct sockaddr_in*)&from)->sin_port == htons(Port));
+
 	/* more than one read's worth */
 	big = malloc(Big);
 	got = malloc(Big);
@@ -139,6 +249,8 @@ main(void)
 	nonblock(c);
 	check("connect, later", connect(c, ai->ai_addr, ai->ai_addrlen) < 0 && errno == EINPROGRESS);
 	check("select, connected", ready(c, 1, 5000));
+	n = sizeof q;
+	check("SO_ERROR, none", getsockopt(c, SOL_SOCKET, SO_ERROR, &q, &n) == 0 && q == 0);
 	check("connect again", connect(c, ai->ai_addr, ai->ai_addrlen) < 0 && errno == EISCONN);
 	check("select, second call", ready(srv, 0, 5000));
 	s = accept(srv, 0, 0);
@@ -152,6 +264,13 @@ main(void)
 	((struct sockaddr_in*)ai->ai_addr)->sin_port = htons(Port+1);
 	c = socket(AF_INET, SOCK_STREAM, 0);
 	check("connect refused", connect(c, ai->ai_addr, ai->ai_addrlen) < 0);
+	close(c);
+	c = socket(AF_INET, SOCK_STREAM, 0);
+	nonblock(c);
+	connect(c, ai->ai_addr, ai->ai_addrlen);
+	n = sizeof q;
+	check("SO_ERROR, refused", ready(c, 1, 5000)
+		&& getsockopt(c, SOL_SOCKET, SO_ERROR, &q, &n) == 0 && q == ECONNREFUSED);
 	close(c);
 	freeaddrinfo(ai);
 	close(srv);
