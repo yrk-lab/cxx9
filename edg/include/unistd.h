@@ -63,6 +63,8 @@ int	fchown(int, uid_t, gid_t);
 /* the native ones (zlib) */
 long	read(int, void*, long);
 long	write(int, const void*, long);
+long	pread(int, void*, long, long long);	/* libc's */
+long	pwrite(int, const void*, long, long long);
 int	pipe(int*);
 int	__cxx_dup(int);
 int	dup2(int, int);

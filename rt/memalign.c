@@ -34,3 +34,10 @@ posix_memalign(void **p, usize a, usize size)
 	*p = size > Maxsize ? nil : mallocalign(size, a, 0, 0);
 	return *p == nil ? 12 : 0;	/* ENOMEM */
 }
+
+/* include/malloc.h */
+usize
+malloc_usable_size(void *p)
+{
+	return p == nil ? 0 : msize(p);
+}
