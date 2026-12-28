@@ -15,6 +15,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 enum
@@ -199,6 +200,36 @@ slow(int srv, struct addrinfo *ai, char *big, char *got)
 	__cxx_netbatch = 0;
 }
 
+/* a closed socket's port is free at once, also if nothing can call it */
+static void
+reuse(void)
+{
+	struct sockaddr_in a;
+	int i, j, s, ok;
+	time_t t;
+
+	t = time(0);
+	ok = 1;
+	for(i = 0; i < 10 && ok; i++){
+		for(j = 0; j < 100 && (s = server(INADDR_ANY)) < 0; j++)
+			sleep(10);
+		ok = s >= 0 && close(s) == 0;
+	}
+	check("listen again", ok && time(0) - t < 5);
+	memset(&a, 0, sizeof a);
+	a.sin_family = AF_INET;
+	a.sin_port = htons(Port);
+	t = time(0);
+	for(i = 0; i < 10 && ok; i++){
+		s = socket(AF_INET, SOCK_DGRAM, 0);
+		for(j = 0; j < 100 && bind(s, (struct sockaddr*)&a, sizeof a) < 0; j++)
+			sleep(10);
+		ok = j < 100;
+		close(s);
+	}
+	check("udp, bind again", ok && time(0) - t < 5);
+}
+
 /* listens at one address, and connects from one port */
 static void
 bound(void)
@@ -276,6 +307,7 @@ main(void)
 	FD_ZERO(&all);
 	FD_SET(FD_SETSIZE-1, &all);
 	check("fd_set", FD_ISSET(FD_SETSIZE-1, &all) && !FD_ISSET(FD_SETSIZE-65, &all));
+	reuse();
 	udp();
 	ifaddrs();
 

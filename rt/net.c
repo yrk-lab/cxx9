@@ -444,13 +444,18 @@ __cxx_netflush(void)
 			flush(s, !s->nonblock);
 }
 
-/* a datagram wakes a UDP socket's process, which sees that it is closed */
+/*
+ * a UDP socket's process stops reading and sees that it is closed; a
+ * datagram wakes it where the kernel has no hangup (9legacy)
+ */
 static void
 wakedgram(Sock *s)
 {
 	NetConnInfo *ni;
 	Udphdr h;
 
+	if(fprint(s->ctl, "hangup") >= 0)
+		return;
 	if((ni = getnetconninfo(s->dir, -1)) == nil)
 		return;
 	memset(&h, 0, sizeof h);
@@ -467,7 +472,6 @@ int
 closesocket(int fd)
 {
 	Sock *s;
-	char addr[64];
 
 	if((s = getsock(fd)) == nil)
 		return close(fd);
@@ -480,15 +484,10 @@ closesocket(int fd)
 	unlock(&s->lk);
 	if(s->dgram != nil)
 		wakedgram(s);
-	else if(s->ctl >= 0 && !s->listening)
+	else if(s->listening)
+		fprint(s->ctl, "hangup");	/* ends listen */
+	else if(s->ctl >= 0)
 		disconnect(s);
-	if(s->listening){	/* a call wakes the listener */
-		if(ipcmp(s->laddr, IPnoaddr) != 0)
-			snprint(addr, sizeof addr, "tcp!%I!%d", s->laddr, s->port);
-		else
-			snprint(addr, sizeof addr, "tcp!127.0.0.1!%d", s->port);
-		close(dial(addr, 0, 0, 0));
-	}
 	sockput(s);
 	return close(fd);
 }
