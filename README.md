@@ -2,14 +2,14 @@
 
 The C library under C++ on Plan 9: what ISO C, POSIX threads and the
 rest of POSIX that C++ programs and libc++ call have and Plan 9's libc
-has not, over that libc, not APE.  Three ways to compile C++ for
-Plan 9 use one copy of it:
+has not, over that libc, not APE.  Programs in C can use it too (In C,
+below).  Three ways to compile C++ for Plan 9 use one copy of it:
 
 - EDG's front end, which translates C++ to C (edg9);
 - clang, whose objects link with 6c's (the llvm-project fork, branch
   plan9, plan9/interop.md);
-- clang and llvm-cbe, by way of C (cbe/README.md).  ottd-p9 still has
-  a runtime of its own and is to move here.
+- clang and llvm-cbe, by way of C (cbe/README.md), as OpenTTD is
+  built (ottd-p9).
 
 libc++ itself is not here.  It is in two branches of the llvm-project
 fork: plan9 has version 23, for clang and llvm-cbe, and
@@ -28,6 +28,8 @@ plan9-libcxx17 version 17, for EDG.  This library knows of neither.
                   clang++
     cbe/          llvm-cbe's part: headers (cbe/include), throwing,
                   and the scripts ll2c and c++l
+    c/            what a program in C needs beside EDG's part:
+                  headers (c/include) and the library's mkfile
     files.mk      the lists of sources, for the mkfiles of who
                   builds them
     test/         tests of what C++'s own tests don't reach
@@ -51,6 +53,48 @@ the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c, and
 edg/cas9front.c or edg/cas9legacy.c.
 7c's has been compiled, not run.
 edg/atomic.c needs cc's -p.
+
+## In C
+
+A program in ISO C and POSIX, compiled with 5c, 6c, 7c or 8c, takes
+the library that mk makes in c/, with EDG's headers and entry points,
+as EDG's C++ is C by the time the compiler sees it:
+
+    CFLAGS=$CFLAGS -p '-Dmain=__cxxmain' -I$CXX9/c/include\
+    	-I$CXX9/edg/include -I$CXX9/include
+    ... $CXX9/c/main.$O $CXX9/c/libcxx9.a$O
+
+or threadmain.$O for main.$O if it is a program of libthread's, as one
+that uses sdl9's SDL is.  Warzone 2100 (warzone9) is built this way.
+
+c/include has stdbool.h, which C++ has no use for, a stddef.h, and
+__cxx_cc.h, which gives what the C++ compilers define by themselves
+and the C compilers do not.  Two things stay as those compilers have
+them: bool is an enum, so a value other than 0 or 1 stays what it is,
+and sizeof has 32 bits where size_t has 64, so printf's %zu needs
+(size_t)sizeof x.
+
+A file that includes u.h and libc.h should do so in place of these
+headers, not beside them: their macros rename what libc.h declares.
+
+## A system library, later
+
+It is to be installed with the system one day, headers and libraries,
+so that a C++ program needs only a mkfile.  Until then a change here
+keeps that possible:
+
+- One build serves every program: no #ifdef and no build option for
+  one of them.  What a program chooses, it sets when it runs, in a
+  variable (__cxx_netbatch) or by a call.
+- Nothing here knows where the tree is.  A program's mkfile names it
+  once, in a variable, and takes include and a front end's include
+  below it.
+- No name outside the standards' without __cxx_.
+
+What it waits for: 6c, 6l and ar that know #pragma dupok in the
+system itself (cbe/dupok has the changes), and types in the headers
+that stay as they are, as programs will no longer be built with the
+library.
 
 ## Names
 
@@ -82,9 +126,13 @@ rt/net.c has BSD sockets over /net: TCP, connect with or without
 waiting, UDP, select, and names through /net/cs.  A process for each
 connection and each UDP socket reads into a buffer, and select looks at
 the buffers every 5 ms.  Sockets are asked for as AF_INET; a listening
-one takes IPv6 calls too.  Standard input can be selected if the
-program has a __cxx_stdinready (rt/net.c), and what is sent between two
-waits goes in one write if it sets __cxx_netbatch.
+one takes IPv6 calls too.  bind's address and port are the ones that
+listen announces and connect calls from.  A send on a socket that must
+not block takes what the kernel's queue has room for, which it learns
+from the conversation's status file, and select tells when there is
+some.  Standard input can be selected if the program has a
+__cxx_stdinready (rt/net.c), and what is sent between two waits goes in
+one write if it sets __cxx_netbatch.
 
 In C, bind, listen, accept, send, recv and close are macros
 (sys/socket.h says why).  C++ has overloads of the first five, and

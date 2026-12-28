@@ -5,6 +5,10 @@
 #ifndef __CXX_MATH_H
 #define __CXX_MATH_H
 
+#ifndef __cplusplus
+#include <stddef.h>	/* C has what C++ compilers predefine there */
+#endif
+
 #define HUGE_VAL	__builtin_huge_val()
 #define HUGE_VALF	__builtin_huge_valf()
 #define HUGE_VALL	__builtin_huge_vall()

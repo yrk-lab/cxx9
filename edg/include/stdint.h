@@ -6,6 +6,10 @@
 #ifndef __CXX_STDINT_H
 #define __CXX_STDINT_H
 
+#ifndef __cplusplus
+#include <stddef.h>	/* C has what C++ compilers predefine there */
+#endif
+
 typedef __INT8_TYPE__ int8_t;
 typedef __UINT8_TYPE__ uint8_t;
 typedef __INT_LEAST8_TYPE__ int_least8_t;

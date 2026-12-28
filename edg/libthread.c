@@ -1,6 +1,6 @@
 /*
- * Threads in a program that is also libthread's, as one using SDL over
- * npe is (rt/cxx.h): libthread's main runs threadmain (threadmain.c), on
+ * Threads in a program that is also libthread's, as one using SDL
+ * is (rt/cxx.h): libthread's main runs threadmain (threadmain.c), on
  * a stack in shared memory, and each std::thread is a process of
  * libthread's (proccreate), on one too.  The state is the process's, in
  * the same slot as proc.c's, so libthread's threads in one process share

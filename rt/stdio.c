@@ -1469,7 +1469,7 @@ doprint(Out *o, char *fmt, va_list ap)
 			case Lll:
 			case Lj:
 			case LL: sv = va_arg(ap, vlong); break;
-			case Lz:
+			case Lz: sv = va_arg(ap, usize); if(sizeof(usize) == 4) sv = (int)sv; break;
 			case Lt: sv = va_arg(ap, intptr); break;
 			default: sv = va_arg(ap, int); break;
 			}
@@ -1487,7 +1487,7 @@ doprint(Out *o, char *fmt, va_list ap)
 			case Lll:
 			case Lj:
 			case LL: uv = va_arg(ap, uvlong); break;
-			case Lz:
+			case Lz: uv = va_arg(ap, usize); break;	/* 32 bits on the 4th edition's amd64 */
 			case Lt: uv = va_arg(ap, uintptr); break;
 			default: uv = va_arg(ap, uint); break;
 			}
@@ -1639,6 +1639,18 @@ vasprintf(char **sp, char *fmt, va_list ap)
 		return -1;
 	vsnprintf(s, n+1, fmt, ap);
 	*sp = s;
+	return n;
+}
+
+int
+asprintf(char **sp, char *fmt, ...)
+{
+	va_list ap;
+	int n;
+
+	va_start(ap, fmt);
+	n = vasprintf(sp, fmt, ap);
+	va_end(ap);
 	return n;
 }
 
