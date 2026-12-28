@@ -4,7 +4,9 @@
  * small and unique; the conversation's own fds stay inside.  A process
  * per connected socket reads into a buffer, one per listening socket
  * takes calls, one per UDP socket takes datagrams, and one dials when a
- * connect must not block, so select only looks at those.  Sockets whose
+ * connect must not block, so select only looks at those.  A connected
+ * socket's reader starts when the program first receives or selects
+ * to, and a push (of tls) stops it with a note, "cxx9: stop reading".  Sockets whose
  * processes still run are freed by the last one.
  *
  * A send is a write, so two sends can arrive apart.  A program that
@@ -44,6 +46,10 @@ enum
 	Soerror		= 4,
 	Fgetfl		= 3,
 	Fsetfl		= 4,
+	Fgetlk		= 5,
+	Fsetlk		= 6,
+	Fsetlkw		= 7,
+	Funlck		= 2,
 	Ononblock	= 04000,
 	Aipassive	= 1,
 	Ainumerichost	= 4,
@@ -64,6 +70,7 @@ enum
 	Ebadf		= 9,
 	Eagain		= 11,
 	Enomem		= 12,
+	Ebusy		= 16,
 	Einval		= 22,
 	Epipe		= 32,
 	Emsgsize	= 90,
@@ -163,6 +170,12 @@ struct Sock
 	int ctl;	/* conversation */
 	int data;
 	char dir[NETPATHLEN];
+	int reading;	/* the reader runs */
+	int readerpid;
+	int pushing;
+	int pushed;	/* 1 when the push worked, -1 when it failed */
+	int (*push)(int, void*);
+	void *pusharg;
 	uchar *buf;	/* read, not taken yet */
 	int nbuf;
 	int abuf;
@@ -424,9 +437,22 @@ reader(void *v)
 
 	s = v;
 	b = malloc(Nread);
+	lock(&s->lk);
+	s->readerpid = getpid();
+	unlock(&s->lk);
 	for(;;){
+		lock(&s->lk);
+		if(s->pushing){	/* a push stops the reader */
+			unlock(&s->lk);
+			break;
+		}
+		unlock(&s->lk);
 		n = b == nil ? -1 : read(s->data, b, Nread);
 		lock(&s->lk);
+		if(n < 0 && s->pushing){
+			unlock(&s->lk);
+			break;
+		}
 		if(n <= 0 || s->closed){
 			s->eof = 1;
 			unlock(&s->lk);
@@ -445,17 +471,33 @@ reader(void *v)
 		s->nbuf += n;
 		unlock(&s->lk);
 	}
+	lock(&s->lk);
+	s->reading = 0;
+	unlock(&s->lk);
 	free(b);
 	sockput(s);
 }
 
-/* s has a connection: start reading it */
+/* s has a connection */
 static void
 connected(Sock *s, int ctl, int data)
 {
 	lock(&s->lk);
 	s->ctl = ctl;
 	s->data = data;
+	unlock(&s->lk);
+}
+
+/* the program waits to receive: read the connection */
+static void
+startreader(Sock *s)
+{
+	lock(&s->lk);
+	if(s->reading || s->pushing || s->eof || s->data < 0 || s->type != Sockstream){
+		unlock(&s->lk);
+		return;
+	}
+	s->reading = 1;
 	s->ref++;
 	unlock(&s->lk);
 	if(__cxx_netproc(reader, s) < 0){
@@ -464,6 +506,87 @@ connected(Sock *s, int ctl, int data)
 		s->ref--;
 		unlock(&s->lk);
 	}
+}
+
+static void
+pusher(void *v)
+{
+	Sock *s;
+	int fd;
+
+	s = v;
+	/* the reader stops at its next read or when the note interrupts it */
+	while(s->reading){
+		if(s->readerpid > 0)
+			postnote(PNPROC, s->readerpid, "cxx9: stop reading");
+		sleep(5);
+	}
+	fd = -1;
+	if(s->nbuf == 0 && !s->eof)	/* else that was the protocol's */
+		fd = s->push(s->data, s->pusharg);
+	lock(&s->lk);
+	if(fd >= 0){
+		if(fd != s->data)
+			close(s->data);
+		s->data = fd;
+		s->pushed = 1;
+	}else{
+		s->pushed = -1;
+		s->eof = 1;
+		s->outerr = 1;
+	}
+	s->pushing = 0;
+	unlock(&s->lk);
+	sockput(s);
+}
+
+/*
+ * pushes a protocol, tls for one, onto a connected stream socket's
+ * conversation, when all it has received has been taken: push runs in
+ * a process of its own with the conversation's fd and returns the fd
+ * that replaces it, or -1.  Until then the socket is neither readable
+ * nor writable; __cxx_sockpushed tells how it went.
+ */
+int
+__cxx_sockpush(int fd, int (*push)(int, void*), void *arg)
+{
+	Sock *s;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(s->type != Sockstream || s->data < 0)
+		return seterrno(Enotconn);
+	flush(s);
+	lock(&s->lk);
+	if(s->pushing || s->nbuf > 0){
+		unlock(&s->lk);
+		return seterrno(Ebusy);
+	}
+	s->pushing = 1;
+	s->pushed = 0;
+	s->push = push;
+	s->pusharg = arg;
+	s->ref++;
+	unlock(&s->lk);
+	if(__cxx_netproc(pusher, s) < 0){
+		lock(&s->lk);
+		s->pushing = 0;
+		s->ref--;
+		unlock(&s->lk);
+		return seterrno(Enomem);
+	}
+	return 0;
+}
+
+/* 1 when the push worked, 0 while it runs, -1 if it failed */
+int
+__cxx_sockpushed(int fd)
+{
+	Sock *s;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	return s->pushed;
 }
 
 static void
@@ -715,6 +838,11 @@ __cxx_send(int fd, const void *b, long n, int)
 		return seterrno(Ebadf);
 	if(s->type != Sockstream || s->data < 0)
 		return seterrno(Enotconn);
+	while(s->pushing){
+		if(s->nonblock)
+			return seterrno(Eagain);
+		sleep(5);
+	}
 	if(__cxx_netbatch && s->out == nil)
 		s->out = malloc(Nout);
 	if(s->nout + n > Nout)
@@ -803,6 +931,7 @@ __cxx_recv(int fd, void *b, long n, int)
 		return seterrno(Enotconn);
 	__cxx_netflush();
 	for(;;){
+		startreader(s);
 		lock(&s->lk);
 		if(s->nbuf > 0 || s->eof)
 			break;
@@ -839,7 +968,7 @@ readable(Sock *s)
 static int
 writable(Sock *s)
 {
-	return s->dialed || s->type == Sockdgram;
+	return s->dialed && !s->pushing || s->type == Sockdgram;
 }
 
 /* the sets are of Nsock bits; us is the longest to wait, -1 for no limit */
@@ -873,6 +1002,8 @@ __cxx_select(int nfd, uvlong *r, uvlong *w, uvlong *e, vlong us)
 				}
 				continue;
 			}
+			if(rd)
+				startreader(s);
 			if(rd && readable(s)){
 				ro[i] |= bit;
 				k++;
@@ -909,6 +1040,7 @@ ioctl(int fd, ulong req, ...)
 	va_end(arg);
 	switch(req){
 	case Fionread:
+		startreader(s);
 		lock(&s->lk);
 		*p = s->nbuf;
 		unlock(&s->lk);
@@ -927,9 +1059,24 @@ fcntl(int fd, int cmd, ...)
 	va_list arg;
 	int v;
 
-	/* a file's: no flags, and close-on-exec is fixed at open */
-	if((s = getsock(fd)) == nil)
-		return cmd == Fgetfd || cmd == Fsetfd || cmd == Fgetfl || cmd == Fsetfl ? 0 : seterrno(Einval);
+	/* a file's: no flags, close-on-exec is fixed at open, no locks */
+	if((s = getsock(fd)) == nil){
+		switch(cmd){
+		case Fgetlk:
+			va_start(arg, cmd);
+			*va_arg(arg, short*) = Funlck;	/* l_type */
+			va_end(arg);
+			return 0;
+		case Fgetfd:
+		case Fsetfd:
+		case Fgetfl:
+		case Fsetfl:
+		case Fsetlk:
+		case Fsetlkw:
+			return 0;
+		}
+		return seterrno(Einval);
+	}
 	switch(cmd){
 	case Fgetfd:
 	case Fsetfd:

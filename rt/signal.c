@@ -105,6 +105,8 @@ notesig(void*, char *note)
 
 	if(noteis(note, "kill"))
 		return 0;
+	if(strncmp(note, "cxx9: ", 6) == 0)	/* the runtime's own: rt/net.c */
+		return 1;
 	f = SIGDFL;
 	sig = 0;
 	if(noteis(note, "interrupt"))

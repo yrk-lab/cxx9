@@ -31,6 +31,15 @@ struct addrinfo {
 	struct addrinfo	*ai_next;
 };
 
+/* no gethostbyname: getaddrinfo instead */
+struct hostent {
+	char	*h_name;
+	char	**h_aliases;
+	int	h_addrtype;
+	int	h_length;
+	char	**h_addr_list;
+};
+
 int	getaddrinfo(const char*, const char*, const struct addrinfo*, struct addrinfo**);
 void	freeaddrinfo(struct addrinfo*);
 const char	*gai_strerror(int);

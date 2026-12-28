@@ -9,6 +9,7 @@
 
 enum
 {
+	Eperm	= 1,
 	Enoent	= 2,
 	Einval	= 22,
 	Enosys	= 38,
@@ -210,6 +211,13 @@ int
 fdatasync(int)
 {
 	return 0;
+}
+
+/* a file's owner is its file server's to set */
+int
+fchown(int, uid_t, gid_t)
+{
+	return seterrno(Eperm);
 }
 
 /* sys/file.h: there are no locks */

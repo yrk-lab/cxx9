@@ -18,12 +18,16 @@ typedef unsigned short	sa_family_t;
 #define AF_UNSPEC	0
 #define AF_INET	2
 #define AF_INET6	10
+#define PF_UNSPEC	AF_UNSPEC
+#define PF_INET	AF_INET
+#define PF_INET6	AF_INET6
 #define SOCK_STREAM	1
 #define SOCK_DGRAM	2
 #define SOL_SOCKET	1
 #define SO_REUSEADDR	2
 #define SO_ERROR	4
 #define SO_BROADCAST	6
+#define SO_KEEPALIVE	9
 #define SO_LINGER	13
 #define SO_REUSEPORT	15
 #define MSG_NOSIGNAL	0x4000
@@ -32,6 +36,8 @@ typedef unsigned short	sa_family_t;
 #define SHUT_RDWR	2
 
 #include <fcntl.h>
+/* as with glibc, which has it through sys/types.h: curl needs fd_set */
+#include <sys/select.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,6 +67,9 @@ int	__cxx_listen(int, int);
 int	__cxx_accept(int, struct sockaddr*, socklen_t*);
 long	__cxx_send(int, const void*, long, int);
 long	__cxx_recv(int, void*, long, int);
+/* not POSIX: push a protocol, such as tls, onto a connection (rt/net.c) */
+int	__cxx_sockpush(int, int (*)(int, void*), void*);
+int	__cxx_sockpushed(int);
 #ifdef __cplusplus
 }
 

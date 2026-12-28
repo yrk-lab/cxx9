@@ -59,6 +59,7 @@ gid_t	getegid(void);
 int	getpagesize(void);
 int	fsync(int);
 int	fdatasync(int);
+int	fchown(int, uid_t, gid_t);
 /* the native ones (zlib) */
 long	read(int, void*, long);
 long	write(int, const void*, long);

@@ -37,6 +37,25 @@
 #define F_SETFL	4
 #define FD_CLOEXEC	1
 
+/*
+ * Plan 9 has no record locks: F_SETLK and F_SETLKW always succeed and
+ * F_GETLK finds the range unlocked, so a lock keeps out nothing
+ */
+#define F_GETLK	5
+#define F_SETLK	6
+#define F_SETLKW	7
+#define F_RDLCK	0
+#define F_WRLCK	1
+#define F_UNLCK	2
+
+struct flock {
+	short	l_type;
+	short	l_whence;
+	off_t	l_start;
+	off_t	l_len;
+	pid_t	l_pid;
+};
+
 /* not libc's: goken's Linux-hosted one has an openat */
 #define openat	__cxx_openat
 
@@ -57,8 +76,9 @@ open(const char *name, int flags, mode_t mode = 0)
 	return __cxx_open(name, flags, mode);
 }
 #else
-/* C: zlib and liblzma, which pass the mode */
-#define open	__cxx_open
+/* C: the mode is optional too */
+#define __cxx_open3(name, flags, mode, ...)	__cxx_open(name, flags, mode)
+#define open(...)	__cxx_open3(__VA_ARGS__, 0, 0)
 #endif
 
 #endif
