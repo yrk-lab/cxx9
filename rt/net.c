@@ -434,12 +434,15 @@ socket(int d, int t, int)
 
 /* a pipe end as a connected socket pair's end */
 static int
-unixsock(int, int fd)
+unixsock(int t, int fd)
 {
-	if(pipesock(fd) == nil){
+	Sock *s;
+
+	if((s = pipesock(fd)) == nil){
 		close(fd);
 		return seterrno(Emfile);
 	}
+	s->nonblock = (t & Socknonblock) != 0;
 	return fd;
 }
 
