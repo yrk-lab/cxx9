@@ -1,12 +1,14 @@
 /*
- * POSIX sys/select.h: select waits for sockets, looking at them
- * every 5 ms, and for standard input if the program has a
- * __cxx_stdinready (rt/net.c); no other file is ever ready.  It is inline because struct timeval is not the
- * same in every C library that uses this header.
+ * POSIX sys/select.h: select is poll (poll.h), for fds under
+ * FD_SETSIZE.  It is inline because struct timeval is not the same in
+ * every C library that uses this header.
  */
 #ifndef __CXX_SYS_SELECT_H
 #define __CXX_SYS_SELECT_H
 #include <sys/time.h>
+#ifndef __cplusplus
+#define close	closesocket	/* as sys/socket.h's: it ends what select starts */
+#endif
 
 #define FD_SETSIZE	1024
 

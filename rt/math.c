@@ -2,9 +2,10 @@
  * The ISO C math.h functions that libc lacks: the float (f) and
  * long double (l) forms, long double being double, and those of
  * C99.  libc has sin cos tan asin acos atan atan2 sinh cosh tanh
- * exp log log10 pow sqrt fabs floor ceil fmod frexp ldexp modf
- * hypot.  Correct for ordinary values; errno is not set, and fma
- * is not fused.
+ * exp pow sqrt fabs floor ceil fmod frexp ldexp modf
+ * hypot.  log and log10 are here in place of libc's, which give NaN
+ * for 0 and infinity.  Correct for ordinary values; errno is not set,
+ * and fma is not fused.
  */
 #include <u.h>
 #include <libc.h>
@@ -46,6 +47,38 @@ static int
 special(double x)
 {
 	return isNaN(x) || isInf(x, 0);
+}
+
+/* libc's, with the values ISO C has for 0 and infinity */
+double
+log(double x)
+{
+	double z, zz, t;
+	int e;
+
+	if(isNaN(x) || isInf(x, 1))
+		return x;
+	if(x == 0)
+		return Inf(-1);
+	if(x < 0)
+		return NaN();
+	x = frexp(x, &e);
+	if(x < 0.707106781186547524){
+		x *= 2;
+		e--;
+	}
+	z = (x-1) / (x+1);
+	zz = z*z;
+	/* Hart & Cheney's 2705 */
+	t = ((0.421087371217979714*zz - 9.63769093377840513)*zz + 30.9572928215376501)*zz - 24.0139179559210510;
+	t /= ((zz - 8.91110902798312337)*zz + 19.4809660700889731)*zz - 12.0069589779605255;
+	return t*z + e*0.693147180559945309;
+}
+
+double
+log10(double x)
+{
+	return log(x) * 0.4342944819032518276511;
 }
 
 double

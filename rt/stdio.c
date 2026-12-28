@@ -69,6 +69,7 @@ int	ungetc(int, FILE*);
 usize	fwrite(void*, usize, usize, FILE*);
 
 /* cxx.h's */
+extern int	__cxx_fdclose(int);	/* rdwr.c */
 long	(*__cxx_stdinread)(void*, long);
 void	(*__cxx_stdoutcopy)(char*, long);
 
@@ -281,7 +282,7 @@ closef(FILE *f)
 		r = EOF;
 	if(f->flags & Fmybuf)
 		free(f->buf);
-	if(close(f->fd) < 0)
+	if(__cxx_fdclose(f->fd) < 0)
 		r = EOF;
 	f->flags = 0;
 	f->buf = nil;
