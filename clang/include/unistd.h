@@ -49,6 +49,7 @@ int	getpid(void);
 int	getppid(void);
 unsigned int	sleep(unsigned int) __asm__("__cxx_sleep");
 int	usleep(unsigned int);
+int	pause(void);
 int	gethostname(char*, size_t);
 uid_t	geteuid(void);
 gid_t	getgid(void);

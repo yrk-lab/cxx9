@@ -11,6 +11,7 @@ enum
 {
 	Eperm	= 1,
 	Enoent	= 2,
+	Eintr	= 4,
 	Einval	= 22,
 	Enosys	= 38,
 };
@@ -180,6 +181,15 @@ usleep(uint us)
 {
 	sleep((us + 999) / 1000);
 	return 0;
+}
+
+/* wait for a note */
+int
+pause(void)
+{
+	while(sleep(1000000) == 0)
+		;
+	return seterrno(Eintr);
 }
 
 int
