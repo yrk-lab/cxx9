@@ -1,0 +1,39 @@
+#!/bin/rc
+# build.rc dir: 6c, 6l and ar that know #pragma dupok, into dir
+#
+# llvm-cbe's C has #pragma dupok before what several files may define
+# (inline functions, template instances): the linker keeps one.  From
+# the system's source and the diff for it here; the system's own are left
+# as they are: bind dir's over /bin/6c, /bin/6l and /bin/ar.
+rfork en
+here=`{cleanname -d `{pwd} `{basename -d $0}}
+dir=$1
+sys=9legacy
+if(test -e /sys/src/9/pc64) sys=9front
+ramfs -m /tmp
+cd /tmp
+mkdir -p sys/include sys/man/1 sys/src/cmd sys/src/libmach lib $dir
+dircp /sys/include sys/include
+dircp /sys/src/libmach sys/src/libmach
+for(i in cc 6c 6l ld)
+	if(test -d /sys/src/cmd/$i){
+		mkdir sys/src/cmd/$i
+		dircp /sys/src/cmd/$i sys/src/cmd/$i
+	}
+cp /sys/src/cmd/ar.c sys/src/cmd
+cp /sys/man/1/* sys/man/1
+patch=ape/patch
+if(test -f /bin/patch) patch=patch
+$patch -p1 <$here/$sys.diff || exit patch
+
+# libraries go to a copy of the system's
+dircp /$objtype/lib lib
+bind lib /$objtype/lib
+bind sys/include /sys/include
+cd sys/src
+@{cd cmd/cc && mk && cp cc.a$O /$objtype/lib >[2]/dev/null}
+for(i in 6c 6l)
+	@{cd cmd/$i && rm -f *.6 && mk && cp 6.out $dir/$i} || exit $i
+@{cd libmach && mk install} || exit libmach
+cd cmd
+6c -FTVw ar.c && 6l -o $dir/ar ar.6

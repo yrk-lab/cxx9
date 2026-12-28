@@ -64,6 +64,7 @@ _Unwind_SjLj_RaiseException(Exception *x)
 		return Endofstack;
 	e->thrown = x;
 	longjmp(e->top->jb, 1);
+	return Endofstack;	/* for 9legacy's 6c */
 }
 
 int
@@ -132,4 +133,5 @@ int
 __gxx_personality_sj0(void)
 {
 	abort();
+	return 0;
 }

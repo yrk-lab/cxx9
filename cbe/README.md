@@ -11,7 +11,8 @@ It needs
   plan9/build-kencc-cxx.sh installs the headers;
 - opt, of LLVM 23 with the WebAssembly target (LLVM's own release will
   do), and llvm-cbe built for that LLVM, from the llvm-cbe fork;
-- 6c, 6l and ar with #pragma dupok, as edg9 has them in patch/.
+- 6c, 6l and ar with #pragma dupok: rc cbe/dupok/build.rc dir makes
+  them from the system's source, on 9front and 9legacy.
 
 A file:
 
@@ -35,15 +36,16 @@ cxa_exception_storage, cxa_personality and cxa_noexception, with
 - compiler-rt's emutls.c, translated too, for thread_local;
 - cbe/catch.cpp, translated with libc++abi's src and include to search;
 - cbe/eh.c, and rt/ as for any front end;
-- edg/atomic.c and clang/atexit.c.
+- edg/atomic.c, with edg/cas9front.c or edg/cas9legacy.c, and
+  clang/atexit.c.
 
-clang/callmain.c is $lib/callmain.6.
+clang/callmain.c is $lib/callmain.6, and on 9legacy
+clang/main9legacy.s $lib/main9legacy.6: _main there calls main itself.
 
 ## Not there
 
 - alloca and arrays of variable size.
 - Programs of libthread's.
-- Atomic operations are each done under one lock.
 - 386 and ARM.  With flags in place of a target of their own, libc++
   and tests translate and 8c and 5c compile them, but for std::barrier
   and 5c, which crashes on it; nothing has been run.
