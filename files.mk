@@ -1,6 +1,6 @@
 # The sources, for the mkfiles of who builds them (they run in rc).
 # The C library, all of it plain Plan 9 C:
-CXXRT=abort ctype exit langinfo locale math memalign misc mman net\
+CXXRT=abort ctype exit flock langinfo locale math memalign misc mman net\
 	netproc posix proc resource sem shm signal stdio stdlib string\
 	strto thread time unix wchar
 # and tm9front or tm9legacy, by the system.

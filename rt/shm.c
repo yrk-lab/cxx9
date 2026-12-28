@@ -49,6 +49,7 @@ struct Blk
 };
 
 extern int	*__errno(void);
+extern int	(*__cxx_faulted)(char*);	/* rt/signal.c */
 
 static Arena	*arena;
 static char	segname[32];
@@ -98,6 +99,25 @@ dropseg(void)
 	remove(buf);
 }
 
+/*
+ * A process of the program that started before the segment was
+ * attached hasn't got it (threads are processes): its first touch
+ * faults, and it attaches the segment and goes on.
+ */
+static int
+faulted(char *note)
+{
+	char *p;
+	uvlong a;
+
+	if(strncmp(note, "sys: trap: fault ", 17) != 0 || (p = strstr(note, "addr=")) == nil)
+		return 0;
+	a = strtoull(p + 5, nil, 0);
+	if(arena == nil || a < Arenava || a >= Arenava + Arenalen || haveseg())
+		return 0;
+	return segattach(0, segname, nil, 0) != (void*)-1;
+}
+
 /* attaches the family's segment, making it if there is none */
 static int
 attach(void)
@@ -112,17 +132,18 @@ attach(void)
 		return 0;
 	}
 	if((name = getenv("cxx9shm")) != nil){
-		va = segattach(0, name, nil, 0);
+		snprint(segname, sizeof segname, "%s", name);
 		free(name);
+		va = segattach(0, segname, nil, 0);
 		if(va == (void*)-1 && haveseg())
 			va = (void*)Arenava;
-		if(va == (void*)-1){
+		if(va != (void*)-1){
+			arena = va;
+			__cxx_faulted = faulted;
 			unlock(&shmlock);
-			return -1;
+			return 0;
 		}
-		arena = va;
-		unlock(&shmlock);
-		return 0;
+		/* gone with the program that made it: make another */
 	}
 	snprint(segname, sizeof segname, "cxx9.%d", getpid());
 	dropseg();
@@ -145,6 +166,7 @@ attach(void)
 	close(fd);
 	arena = va;
 	arena->top = Page;
+	__cxx_faulted = faulted;
 	putenv("cxx9shm", segname);
 	atexit(dropseg);
 	unlock(&shmlock);

@@ -16,6 +16,7 @@ extern void*	__cxx_state(void);	/* thread.c: this thread's state */
 extern void	__cxx_runmain(void (*)(void*), void*);
 extern int	__cxx_semdown(long*, vlong);
 extern void	__cxx_noteinit(void);	/* signal.c: from __cxx_procmain */
+extern int	(*__cxx_faulted)(char*);	/* signal.c: 1 if a fault's note is mended */
 
 /*
  * What a program can do its own way; nil if it doesn't.  They have no

@@ -67,7 +67,6 @@ enum
 	Fgetlk		= 5,
 	Fsetlk		= 6,
 	Fsetlkw		= 7,
-	Funlck		= 2,
 	Ononblock	= 04000,
 	Aipassive	= 1,
 	Ainumerichost	= 4,
@@ -256,6 +255,7 @@ extern long	__cxx_recv(int, void*, long, int);
 extern long	recvfrom(int, void*, long, int, Sockaddr*, uint*);
 extern int	__cxx_netproc(void (*)(void*), void*);
 extern int	__cxx_isshm(int);
+extern int	__cxx_filelock(int, int, void*);	/* flock.c */
 extern uvlong	__cxx_shmsend(int);
 extern int	__cxx_shmrecv(uvlong);
 extern int	__cxx_shmclose(int);
@@ -1489,6 +1489,7 @@ fcntl(int fd, int cmd, ...)
 {
 	Sock *s;
 	va_list arg;
+	void *p;
 	int v;
 
 	if(cmd == Fdupfd || cmd == Fdupfdcloexec){
@@ -1496,20 +1497,20 @@ fcntl(int fd, int cmd, ...)
 			return seterrno(Ebadf);
 		return __cxx_fddup(fd, v);
 	}
-	/* a file's: no flags, close-on-exec is fixed at open, no locks */
+	/* a file's: no flags, close-on-exec is fixed at open; locks in flock.c */
 	if((s = getsock(fd)) == nil){
 		switch(cmd){
 		case Fgetlk:
+		case Fsetlk:
+		case Fsetlkw:
 			va_start(arg, cmd);
-			*va_arg(arg, short*) = Funlck;	/* l_type */
+			p = va_arg(arg, void*);
 			va_end(arg);
-			return 0;
+			return __cxx_filelock(fd, cmd, p);
 		case Fgetfd:
 		case Fsetfd:
 		case Fgetfl:
 		case Fsetfl:
-		case Fsetlk:
-		case Fsetlkw:
 			return 0;
 		}
 		return seterrno(Einval);

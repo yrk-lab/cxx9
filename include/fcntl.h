@@ -41,8 +41,9 @@
 #define FD_CLOEXEC	1
 
 /*
- * Plan 9 has no record locks: F_SETLK and F_SETLKW always succeed and
- * F_GETLK finds the range unlocked, so a lock keeps out nothing
+ * Plan 9 has no record locks: a lock on any range of a file, read or
+ * write, locks all of it against other programs, by holding the
+ * exclusive-use file L.name beside it open (rt/flock.c)
  */
 #define F_GETLK	5
 #define F_SETLK	6
