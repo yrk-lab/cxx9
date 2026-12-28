@@ -14,6 +14,14 @@
  * or calls __cxx_netflush, as it must before it sleeps (rt/time.c's
  * __cxx_presleep).
  *
+ * A write to a connection waits when the kernel's queue of what the other
+ * end hasn't acknowledged is full.  So that a socket that must not block
+ * doesn't, send looks at the queue's length, in the conversation's
+ * status, and keeps it short enough; and select says whether a send would
+ * be taken.  Between two programs on one 9front machine what is written
+ * goes to the other end's queue of what it hasn't read, so that one's
+ * length counts too.
+ *
  * It uses libc and libip, and besides them only __errno and
  * __cxx_netproc (netproc.c).
  */
@@ -27,6 +35,9 @@ enum
 	Ncall		= 8,		/* calls waiting for accept */
 	Nread		= 8192,
 	Nout		= 16*1024,	/* sends held */
+	Nqueue		= 64*1024-1,	/* the least limit of a kernel's queue */
+	Nlocal		= 256*1024,	/* the limit within a machine: a pipe's */
+	Nover		= 256,		/* what it counts for a write, besides the bytes */
 	Ndgram		= 64,		/* datagrams waiting for recvfrom */
 	Mtu		= 2048,		/* the longest kept */
 
@@ -152,7 +163,8 @@ struct Sock
 	int family;
 	int type;
 	int nonblock;
-	int port;	/* bound */
+	uchar laddr[IPaddrlen];	/* bound; zero is any */
+	int port;
 	char addr[64];	/* dial string */
 
 	int dialing;
@@ -173,6 +185,10 @@ struct Sock
 	uchar *out;	/* sent, not yet written */
 	int nout;
 	int outerr;
+	int room;	/* bytes the kernel's queue has room for, or more */
+	int nwrite;	/* writes since it was seen empty */
+	int local;	/* 1 if peer is the other end's directory, -1 if elsewhere */
+	char peer[NETPATHLEN];
 
 	Dgram *dgram;	/* [Ndgram], in a ring */
 	int dgram0;
@@ -285,19 +301,136 @@ disconnect(Sock *s)
 		fprint(s->ctl, "hangup");
 }
 
+/* finds the other end of a connection within the machine */
 static void
-flush(Sock *s)
+findpeer(Sock *s)
+{
+	NetConnInfo *ni, *o;
+	Dir *d;
+	char dir[NETPATHLEN], *p;
+	int fd, i, n;
+
+	s->local = -1;
+	if((ni = getnetconninfo(s->dir, -1)) == nil)
+		return;
+	if(strcmp(ni->lsys, ni->rsys) != 0){
+		freenetconninfo(ni);
+		return;
+	}
+	snprint(dir, sizeof dir, "%s", s->dir);
+	if((p = strrchr(dir, '/')) != nil)
+		*p = 0;
+	d = nil;
+	n = 0;
+	if((fd = open(dir, OREAD)) >= 0){
+		n = dirreadall(fd, &d);
+		close(fd);
+	}
+	for(i = 0; i < n && s->local < 0; i++){
+		if((d[i].mode & DMDIR) == 0)
+			continue;
+		snprint(s->peer, sizeof s->peer, "%s/%s", dir, d[i].name);
+		if((o = getnetconninfo(s->peer, -1)) == nil)
+			continue;
+		if(strcmp(o->lserv, ni->rserv) == 0 && strcmp(o->rserv, ni->lserv) == 0
+		&& strcmp(o->lsys, ni->rsys) == 0 && strcmp(o->rsys, ni->lsys) == 0)
+			s->local = 1;
+		freenetconninfo(o);
+	}
+	free(d);
+	freenetconninfo(ni);
+}
+
+/*
+ * The length of a conversation's qin or qout, 0 if nothing can be sent;
+ * and the least limit of its queues, which grows with the window's scale,
+ * on 9legacy up to 4 bits.
+ */
+static int
+queued(char *dir, char *q, int *limit)
+{
+	char buf[512], *p;
+	int fd, i, k, n;
+
+	*limit = Nqueue;
+	snprint(buf, sizeof buf, "%s/status", dir);
+	if((fd = open(buf, OREAD)) < 0)
+		return 0;
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0)
+		return 0;
+	buf[n] = 0;
+	if(strncmp(buf, "Established", 11) != 0 && strncmp(buf, "Close_wait", 10) != 0)
+		return 0;
+	k = 4;
+	p = strstr(buf, " swin ");	/* " swin n>>scale rwin n>>scale" */
+	for(i = 0; i < 2; i++){
+		if(p == nil || (p = strstr(p, ">>")) == nil){
+			k = 0;
+			break;
+		}
+		p += 2;
+		if(atoi(p) < k)
+			k = atoi(p);
+	}
+	*limit = Nqueue<<k;
+	if((p = strstr(buf, q)) == nil)
+		return 0;
+	return atoi(p + strlen(q));
+}
+
+/*
+ * How many bytes a write takes without waiting.  The queue is looked at
+ * only when the last known number, less what was written since, is under
+ * want.  Nout are kept for close, which writes what s holds without
+ * looking.  A write to a connection that has ended fails at once.
+ */
+static int
+room(Sock *s, int want)
+{
+	int limit, m, n;
+
+	if(s->room >= want)
+		return s->room;
+	if(s->local == 0)
+		findpeer(s);
+	n = queued(s->dir, " qout ", &limit);
+	if(s->local > 0){
+		n += queued(s->peer, " qin ", &m);
+		if(limit > Nlocal)
+			limit = Nlocal;
+	}
+	if(n == 0)
+		s->nwrite = 0;
+	s->room = limit - Nout - n - s->nwrite*Nover;
+	if(s->room < 0)
+		s->room = 0;
+	return s->room;
+}
+
+static long
+put(Sock *s, const void *b, long n)
+{
+	s->room = s->room > n+Nover ? s->room - n-Nover : 0;
+	s->nwrite++;
+	return write(s->data, b, n);
+}
+
+/* writes what s holds; without wait, only if there is room for it */
+static void
+flush(Sock *s, int wait)
 {
 	int n;
 
-	if((n = s->nout) == 0)
+	if((n = s->nout) == 0 || !wait && !s->outerr && room(s, n) < n)
 		return;
 	s->nout = 0;
-	if(!s->outerr && write(s->data, s->out, n) != n)
+	if(!s->outerr && put(s, s->out, n) != n)
 		s->outerr = 1;
 }
 
-/* writes what every socket holds */
+/* writes what every socket holds, but doesn't wait for one that must not block */
 void
 __cxx_netflush(void)
 {
@@ -308,7 +441,7 @@ __cxx_netflush(void)
 		return;
 	for(fd = 0; fd < Nsock; fd++)
 		if((s = socks[fd]) != nil && s->nout > 0)
-			flush(s);
+			flush(s, !s->nonblock);
 }
 
 /* a datagram wakes a UDP socket's process, which sees that it is closed */
@@ -321,7 +454,10 @@ wakedgram(Sock *s)
 	if((ni = getnetconninfo(s->dir, -1)) == nil)
 		return;
 	memset(&h, 0, sizeof h);
-	v4tov6(h.raddr, (uchar*)"\177\0\0\1");
+	if(ipcmp(s->laddr, IPnoaddr) != 0)
+		ipmove(h.raddr, s->laddr);
+	else
+		v4tov6(h.raddr, (uchar*)"\177\0\0\1");
 	hnputs(h.rport, atoi(ni->lserv));
 	freenetconninfo(ni);
 	write(s->data, &h, Udphdrsize);
@@ -331,11 +467,11 @@ int
 closesocket(int fd)
 {
 	Sock *s;
-	char port[16];
+	char addr[64];
 
 	if((s = getsock(fd)) == nil)
 		return close(fd);
-	flush(s);
+	flush(s, 1);
 	lock(&tablock);
 	socks[fd] = nil;
 	unlock(&tablock);
@@ -347,8 +483,11 @@ closesocket(int fd)
 	else if(s->ctl >= 0 && !s->listening)
 		disconnect(s);
 	if(s->listening){	/* a call wakes the listener */
-		snprint(port, sizeof port, "%d", s->port);
-		close(dial(netmkaddr("127.0.0.1", "tcp", port), 0, 0, 0));
+		if(ipcmp(s->laddr, IPnoaddr) != 0)
+			snprint(addr, sizeof addr, "tcp!%I!%d", s->laddr, s->port);
+		else
+			snprint(addr, sizeof addr, "tcp!127.0.0.1!%d", s->port);
+		close(dial(addr, 0, 0, 0));
 	}
 	sockput(s);
 	return close(fd);
@@ -464,6 +603,35 @@ connected(Sock *s, int ctl, int data)
 	}
 }
 
+/* dials s->addr, from the address and port s is bound to */
+static int
+dialfrom(Sock *s, int *ctl)
+{
+	char buf[64], *local;
+
+	local = buf;
+	if(ipcmp(s->laddr, IPnoaddr) != 0)
+		snprint(buf, sizeof buf, "%I!%d", s->laddr, s->port);
+	else if(s->port != 0)
+		snprint(buf, sizeof buf, "%d", s->port);
+	else
+		local = nil;
+	return dial(s->addr, local, s->dir, ctl);
+}
+
+/* announces the address and port s is bound to; its ctl */
+static int
+announceat(Sock *s, char *proto)
+{
+	char addr[64];
+
+	if(ipcmp(s->laddr, IPnoaddr) != 0)
+		snprint(addr, sizeof addr, "%s!%I!%d", proto, s->laddr, s->port);
+	else
+		snprint(addr, sizeof addr, "%s!*!%d", proto, s->port);
+	return announce(addr, s->dir);
+}
+
 static void
 dialer(void *v)
 {
@@ -472,7 +640,7 @@ dialer(void *v)
 
 	s = v;
 	ctl = -1;
-	data = dial(s->addr, 0, s->dir, &ctl);
+	data = dialfrom(s, &ctl);
 	if(data >= 0 && s->closed){
 		close(data);
 		close(ctl);
@@ -514,7 +682,7 @@ connect(int fd, const Sockaddr *a, uint)
 		return seterrno(Einprogress);
 	}
 	ctl = -1;
-	if((data = dial(s->addr, 0, s->dir, &ctl)) < 0)
+	if((data = dialfrom(s, &ctl)) < 0)
 		return seterrno(Econnreset);
 	s->dialed = 1;
 	connected(s, ctl, data);
@@ -553,17 +721,16 @@ dgramreader(void *v)
 	sockput(s);
 }
 
-/* announce s->port, or any port if it is 0, and take what comes there */
+/* announce s's port, or any port if it is 0, and take what comes there */
 static int
 udpbind(Sock *s)
 {
-	char port[16], data[NETPATHLEN+8];
+	char data[NETPATHLEN+8];
 	int ctl;
 
 	if(s->dgram != nil)
 		return seterrno(Einval);
-	snprint(port, sizeof port, "%d", s->port);
-	if((ctl = announce(netmkaddr("*", "udp", port), s->dir)) < 0)
+	if((ctl = announceat(s, "udp")) < 0)
 		return seterrno(Eaddrinuse);
 	snprint(data, sizeof data, "%s/data", s->dir);
 	if(fprint(ctl, "headers") < 0 || (s->data = open(data, ORDWR)) < 0){
@@ -587,11 +754,16 @@ int
 __cxx_bind(int fd, const Sockaddr *a, uint)
 {
 	Sock *s;
+	uchar *ip;
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(a->family != Afinet)
 		return seterrno(Eafnosupport);
+	ip = (uchar*)((const Sockaddr4*)a)->addr;
+	ipmove(s->laddr, IPnoaddr);
+	if(memcmp(ip, noaddr, sizeof noaddr) != 0)
+		v4tov6(s->laddr, ip);
 	s->port = nhgets((uchar*)((const Sockaddr4*)a)->port);
 	if(s->type == Sockdgram)
 		return udpbind(s);
@@ -637,14 +809,12 @@ int
 __cxx_listen(int fd, int)
 {
 	Sock *s;
-	char port[16];
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(s->type != Sockstream)
 		return seterrno(Einval);
-	snprint(port, sizeof port, "%d", s->port);
-	if((s->ctl = announce(netmkaddr("*", "tcp", port), s->dir)) < 0)
+	if((s->ctl = announceat(s, "tcp")) < 0)
 		return seterrno(Eaddrinuse);
 	lock(&s->lk);
 	s->listening = 1;
@@ -708,6 +878,7 @@ __cxx_send(int fd, const void *b, long n, int)
 {
 	Sock *s;
 	long r;
+	int hold;
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
@@ -715,17 +886,23 @@ __cxx_send(int fd, const void *b, long n, int)
 		return seterrno(Enotconn);
 	if(__cxx_netbatch && s->out == nil)
 		s->out = malloc(Nout);
-	if(s->nout + n > Nout)
-		flush(s);
+	hold = __cxx_netbatch && s->out != nil && n <= Nout;
+	if(!hold || s->nout + n > Nout)
+		flush(s, !s->nonblock);
 	if(s->outerr)
 		return seterrno(Epipe);
-	if(__cxx_netbatch && s->out != nil && n <= Nout){
+	if(hold && s->nout + n <= Nout){
 		memmove(s->out + s->nout, b, n);
 		s->nout += n;
 		return n;
 	}
-	flush(s);
-	if((r = write(s->data, b, n)) < 0)
+	if(s->nonblock && n > 0){
+		if(s->nout > 0 || (r = room(s, n)) <= 0)
+			return seterrno(Eagain);
+		if(n > r)
+			n = r;
+	}
+	if((r = put(s, b, n)) < 0)
 		return seterrno(Epipe);
 	return r;
 }
@@ -780,6 +957,7 @@ sendto(int fd, const void *b, long n, int flags, const Sockaddr *a, uint)
 		return -1;
 	if((h = mallocz(Udphdrsize + n, 1)) == nil)
 		return seterrno(Enomem);
+	ipmove(h->laddr, s->laddr);
 	v4tov6(h->raddr, (uchar*)((const Sockaddr4*)a)->addr);
 	memmove(h->rport, ((const Sockaddr4*)a)->port, sizeof h->rport);
 	memmove((uchar*)h + Udphdrsize, b, n);
@@ -834,10 +1012,16 @@ readable(Sock *s)
 	return r;
 }
 
+/* a send of as much as a socket holds would be taken, or fail */
 static int
 writable(Sock *s)
 {
-	return s->dialed || s->type == Sockdgram;
+	if(s->type == Sockdgram)
+		return 1;
+	if(!s->dialed || s->data < 0)
+		return s->dialed;
+	flush(s, 0);
+	return s->nout == 0 && room(s, Nout) >= Nout;
 }
 
 /* the sets are of Nsock bits; us is the longest to wait, -1 for no limit */
@@ -968,7 +1152,7 @@ sockname(int fd, Sockaddr *a, uint *n, int remote)
 {
 	NetConnInfo *ni;
 	Sock *s;
-	char port[16];
+	char addr[64], port[16];
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
@@ -979,7 +1163,8 @@ sockname(int fd, Sockaddr *a, uint *n, int remote)
 		ni = getnetconninfo(s->dir, -1);
 	if(ni == nil){
 		snprint(port, sizeof port, "%d", s->port);
-		*n = sockaddr(nil, port, a, *n);
+		snprint(addr, sizeof addr, "%I", s->laddr);
+		*n = sockaddr(addr, port, a, *n);
 	}else if(remote)
 		*n = sockaddr(ni->rsys, ni->rserv, a, *n);
 	else
@@ -1007,7 +1192,7 @@ shutdown(int fd, int)
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
-	flush(s);
+	flush(s, 1);
 	if(s->ctl >= 0 && !s->listening && s->type == Sockstream)
 		disconnect(s);
 	return 0;
