@@ -107,7 +107,7 @@ notesig(void*, char *note)
 
 	if(noteis(note, "kill"))
 		return 0;
-	if(strncmp(note, "cxx9: ", 6) == 0)	/* the runtime's own: rt/net.c */
+	if(noteis(note, "threadint"))	/* the runtime's own: rt/net.c */
 		return 1;
 	if(__cxx_faulted != nil && (*__cxx_faulted)(note))
 		return 1;

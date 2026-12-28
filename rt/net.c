@@ -1,13 +1,16 @@
 /*
  * BSD sockets (include/sys/socket.h and its like) over Plan 9's /net:
- * TCP and UDP; and Unix socket pairs over pipes (socketpair).  A socket's number is an fd open on /dev/null, so it is
- * small and unique; the conversation's own fds stay inside.  A process
- * per connected socket reads into a buffer, one per listening socket
- * takes calls, one per UDP socket takes datagrams, and one dials when a
- * connect must not block, so select only looks at those.  A connected
- * socket's reader starts when the program first receives or selects
- * to, and a push (of tls) stops it with a note, "cxx9: stop reading".  Sockets whose
- * processes still run are freed by the last one.
+ * TCP and UDP; and Unix socket pairs over pipes (socketpair).  A socket's
+ * number is an fd open on /dev/null, so it is small and unique; the
+ * conversation's own fds stay inside.  A process per connected socket
+ * reads into a buffer, one per listening socket takes calls, one per UDP
+ * socket takes datagrams, and one dials when a connect must not block, so
+ * select and poll only look at those, and sleep on a semaphore until one
+ * of the processes has news (waitfor).  A connected socket's reader starts
+ * when the program first receives or selects to, and a push (of tls) stops
+ * it with a note, libthread's "threadint", which only interrupts, in its
+ * programs and in others (signal.c).  Sockets whose processes still run
+ * are freed by the last one.
  *
  * A send is a write, so two sends can arrive apart.  A program that
  * would have what it sends between two waits arrive together, in one
@@ -15,6 +18,11 @@
  * until that is full, or the program selects, receives, accepts, closes
  * or calls __cxx_netflush, as it must before it sleeps (rt/time.c's
  * __cxx_presleep).
+ *
+ * An fd that isn't a socket can be waited for too (plain): poll starts a
+ * process that reads it, one read ahead, and read (rdwr.c) takes what
+ * that has.  A program started afterwards doesn't get what was read
+ * ahead.  A file with a length is always ready, as is every write.
  *
  * A socket pair is a pipe, whose writes keep their bounds: each
  * sendmsg is one write, a message, and the reader keeps them apart.
@@ -26,12 +34,13 @@
  * end hasn't acknowledged is full.  So that a socket that must not block
  * doesn't, send looks at the queue's length, in the conversation's
  * status, and keeps it short enough; and select says whether a send would
- * be taken.  Between two programs on one 9front machine what is written
+ * be taken.  Nothing tells when the queue gets shorter, so a wait for that
+ * looks every 5 ms.  Between two programs on one 9front machine what is written
  * goes to the other end's queue of what it hasn't read, so that one's
  * length counts too.
  *
  * It uses libc and libip, and besides them only __errno,
- * __cxx_netproc (netproc.c) and shm.c.
+ * __cxx_netproc (netproc.c), rdwr.c and shm.c.
  */
 #include <u.h>
 #include <libc.h>
@@ -48,6 +57,14 @@ enum
 	Nover		= 256,		/* what it counts for a write, besides the bytes */
 	Ndgram		= 64,		/* datagrams waiting for recvfrom */
 	Mtu		= 2048,		/* the longest kept */
+	Tick		= 5,		/* ms between looks at what has no news */
+
+	/* include/poll.h */
+	Pollin		= 0x001,
+	Pollout		= 0x004,
+	Pollerr		= 0x008,
+	Pollhup		= 0x010,
+	Pollnval	= 0x020,
 
 	/* include/sys/socket.h, netdb.h, sys/ioctl.h */
 	Afunspec	= 0,
@@ -225,6 +242,8 @@ struct Sock
 	int closed;
 	int nfd;	/* fds naming it */
 	int unix;	/* a pipe: messages, each after its length */
+	int plain;	/* not a socket: read's, unframed; data is -1 until it is read */
+	long more;	/* semaphore: a plain fd's reader may go on */
 	int family;
 	int type;
 	int nonblock;
@@ -266,10 +285,32 @@ struct Sock
 	int ndgram;
 };
 
+/* include/poll.h */
+typedef struct Pollfd Pollfd;
+struct Pollfd
+{
+	int	fd;
+	short	events;
+	short	revents;
+};
+
+/* one who sleeps until one of s has news */
+typedef struct Waiter Waiter;
+struct Waiter
+{
+	long	sem;
+	Waiter	*next;
+	int	n;
+	Sock	*s[1];	/* n; only compared, they may be gone */
+};
+
 extern int	*__errno(void);
 extern long	__cxx_recv(int, void*, long, int);
 extern long	recvfrom(int, void*, long, int, Sockaddr*, uint*);
 extern int	__cxx_netproc(void (*)(void*), void*);
+extern long	(*__cxx_sockread)(int, void*, long);	/* rdwr.c */
+extern long	(*__cxx_sockwrite)(int, void*, long);
+extern int	(*__cxx_sockclose)(int);
 extern int	__cxx_isshm(int);
 extern int	__cxx_filelock(int, int, void*);	/* flock.c */
 extern uvlong	__cxx_shmsend(int);
@@ -286,8 +327,12 @@ int	__cxx_netbatch;
 int	(*__cxx_stdinready)(void);	/* rt/stdio.c's __cxx_stdinread would not wait */
 static uchar	noaddr[4];
 static int	udpbind(Sock*);
+static long	sockread(int, void*, long);
+static long	sockwrite(int, void*, long);
 static Sock *socks[Nsock];
 static Lock tablock;
+static Waiter *waiters;
+static Lock waitlk;
 static int fmtdone;
 
 static Sock*
@@ -303,45 +348,55 @@ findsock(int fd)
 	return s;
 }
 
-/*
- * a socket pair's end: fd is the pipe's, so that a program started
- * with it has it, and the Sock reads and writes a dup of it
- */
-static Sock*
-pipesock(int fd)
+/* read, write and stdio's close go through here from now on */
+static void
+hook(void)
 {
-	Sock *s;
-	int d;
+	__cxx_sockwrite = sockwrite;
+	__cxx_sockclose = closesocket;
+	__cxx_sockread = sockread;
+}
 
-	if(fd < 0 || fd >= Nsock || (d = dup(fd, -1)) < 0)
+/* a Sock for fd, which has none, unless another thread is first */
+static Sock*
+addsock(int fd, int plain)
+{
+	Sock *s, *o;
+
+	if(fd < 0 || fd >= Nsock || (s = mallocz(sizeof *s, 1)) == nil)
 		return nil;
-	if((s = mallocz(sizeof *s, 1)) == nil){
-		close(d);
-		return nil;
-	}
 	s->ref = 1;
 	s->nfd = 1;
 	s->family = Afunix;
 	s->type = Sockseqpacket;
 	s->unix = 1;
+	s->plain = plain;
 	s->ctl = -1;
-	s->data = d;
-	s->dialed = 1;
-	lock(&tablock);
-	if(socks[fd] == nil){
-		socks[fd] = s;
-		unlock(&tablock);
-		return s;
+	s->data = -1;
+	if(!plain){
+		if((s->data = dup(fd, -1)) < 0){
+			free(s);
+			return nil;
+		}
+		s->dialed = 1;
 	}
-	unlock(&tablock);	/* another thread was first */
-	close(d);
+	hook();
+	lock(&tablock);
+	if((o = socks[fd]) == nil)
+		socks[fd] = s;
+	unlock(&tablock);
+	if(o == nil)
+		return s;
+	if(s->data >= 0)
+		close(s->data);
 	free(s);
-	return findsock(fd);
+	return o;
 }
 
 /*
- * fd's socket.  A pipe is a socket pair's end that came from the
- * program that started this one, whose own Sock went with its exec.
+ * fd's socket for a send or a receive.  A pipe is a socket pair's end
+ * that came from the program that started this one, whose own Sock went
+ * with its exec.  The Sock reads and writes a dup of it.
  */
 static Sock*
 getsock(int fd)
@@ -349,11 +404,182 @@ getsock(int fd)
 	Sock *s;
 	char path[32];
 
-	if((s = findsock(fd)) != nil || fd < 0 || fd >= Nsock)
+	if((s = findsock(fd)) != nil && !s->plain)
 		return s;
 	if(fd2path(fd, path, sizeof path) < 0 || strncmp(path, "#|/data", 7) != 0)
 		return nil;
-	return pipesock(fd);
+	if(s == nil && ((s = addsock(fd, 0)) == nil || !s->plain))
+		return s;
+	/* it was waited for first: what was read is a message */
+	lock(&s->lk);
+	if(s->plain && s->data < 0 && (s->data = dup(fd, -1)) < 0){
+		unlock(&s->lk);
+		return nil;
+	}
+	s->plain = 0;
+	s->dialed = 1;
+	if(s->reading)
+		semrelease(&s->more, 1);
+	unlock(&s->lk);
+	return s;
+}
+
+/* fd's socket for all else */
+static Sock*
+realsock(int fd)
+{
+	Sock *s;
+
+	if((s = findsock(fd)) != nil && s->plain)
+		return nil;
+	return s;
+}
+
+/* fd's Sock, a plain one if it is a file whose read may wait */
+static Sock*
+anysock(int fd, int *bad)
+{
+	Sock *s;
+	Dir *d;
+	int file;
+
+	*bad = 0;
+	if((s = findsock(fd)) != nil)
+		return s;
+	if((d = dirfstat(fd)) == nil){
+		*bad = 1;
+		return nil;
+	}
+	file = d->type != '|' && (d->length > 0 || d->mode & DMDIR);
+	free(d);
+	return file ? nil : addsock(fd, 1);
+}
+
+/* the bytes in a pipe that nobody has read */
+static vlong
+pipelen(int fd)
+{
+	Dir *d;
+	vlong n;
+
+	if((d = dirfstat(fd)) == nil)
+		return 0;
+	n = d->type == '|' ? d->length : 0;
+	free(d);
+	return n;
+}
+
+/*
+ * Waiting: the one who waits calls waitfor and looks again, until what it
+ * looks for is there, and then waitend.  The first waitfor returns at once,
+ * so that news between a look and a sleep isn't lost.  Whoever changes a
+ * Sock calls news afterwards.
+ */
+static void
+waitadd(Waiter **wp, int n)
+{
+	Waiter *w;
+
+	if((w = mallocz(sizeof *w + n*sizeof w->s[0], 1)) == nil)
+		return;
+	w->n = n;
+	*wp = w;
+}
+
+static void
+waitlist(Waiter *w)
+{
+	lock(&waitlk);
+	w->next = waiters;
+	waiters = w;
+	unlock(&waitlk);
+}
+
+/* ms is the longest to sleep, -1 for no limit */
+static void
+waitsleep(Waiter *w, vlong ms)
+{
+	if(w == nil)	/* no memory */
+		sleep(Tick);
+	else if(ms < 0)
+		semacquire(&w->sem, 1);
+	else
+		tsemacquire(&w->sem, ms > 1000000 ? 1000000 : ms);
+}
+
+static void
+waitfor(Waiter **wp, Sock *s)
+{
+	if(*wp == nil){
+		waitadd(wp, 1);
+		if(*wp != nil){
+			(*wp)->s[0] = s;
+			waitlist(*wp);
+			return;
+		}
+	}
+	waitsleep(*wp, -1);
+}
+
+static void
+waitend(Waiter *w)
+{
+	Waiter **l;
+
+	if(w == nil)
+		return;
+	lock(&waitlk);
+	for(l = &waiters; *l != nil; l = &(*l)->next)
+		if(*l == w){
+			*l = w->next;
+			break;
+		}
+	unlock(&waitlk);
+	free(w);
+}
+
+static void
+news(Sock *s)
+{
+	Waiter *w;
+	int i;
+
+	lock(&waitlk);
+	for(w = waiters; w != nil; w = w->next)
+		for(i = 0; i < w->n; i++)
+			if(w->s[i] == s){
+				if(w->sem == 0)
+					semrelease(&w->sem, 1);
+				break;
+			}
+	unlock(&waitlk);
+}
+
+/*
+ * The reader stops at its next look or when the note interrupts it, for
+ * which a note between the look and the read is too early, so there are
+ * more.  It is not waited for long: a forked child has a copy of s, and its
+ * parent's reader, which reads on after the note, doesn't see the child's.
+ */
+static void
+stopreader(Sock *s)
+{
+	Waiter *w;
+	int i;
+
+	w = nil;
+	waitadd(&w, 1);
+	if(w != nil){
+		w->s[0] = s;
+		waitlist(w);
+	}
+	for(i = 0; i < 5 && s->reading; i++){
+		semrelease(&s->more, 1);
+		if(s->readerpid > 0)
+			postnote(PNPROC, s->readerpid, "threadint");
+		waitsleep(w, Tick);
+	}
+	waitend(w);
 }
 
 static int
@@ -413,6 +639,7 @@ newsock(int d, int t)
 	s->nonblock = (t & Socknonblock) != 0;
 	s->ctl = -1;
 	s->data = -1;
+	hook();
 	lock(&tablock);
 	socks[fd] = s;
 	unlock(&tablock);
@@ -438,7 +665,7 @@ unixsock(int t, int fd)
 {
 	Sock *s;
 
-	if((s = pipesock(fd)) == nil){
+	if((s = addsock(fd, 0)) == nil){
 		close(fd);
 		return seterrno(Emfile);
 	}
@@ -591,7 +818,7 @@ put(Sock *s, const void *b, long n)
 {
 	s->room = s->room > n+Nover ? s->room - n-Nover : 0;
 	s->nwrite++;
-	return write(s->data, b, n);
+	return pwrite(s->data, b, n, -1);
 }
 
 /* writes what s holds; without wait, only if there is room for it */
@@ -663,9 +890,10 @@ closesocket(int fd)
 	flush(s, 1);
 	lock(&s->lk);
 	s->closed = 1;
-	if(s->unix && s->reading && s->readerpid > 0)	/* the pipe ends with the reader's read */
-		postnote(PNPROC, s->readerpid, "cxx9: stop reading");
 	unlock(&s->lk);
+	news(s);
+	if(s->unix)	/* the pipe ends with the reader's read */
+		stopreader(s);
 	if(s->dgram != nil)
 		wakedgram(s);
 	else if(s->ctl >= 0 && !s->listening)
@@ -740,6 +968,15 @@ sockaddr(char *sys, char *port, Sockaddr *a, uint n)
 	return ipaddr(ip, port != nil ? atoi(port) : 0, a, n);
 }
 
+static int
+interrupted(void)
+{
+	char e[ERRMAX];
+
+	rerrstr(e, sizeof e);
+	return strstr(e, "interrupted") != nil;
+}
+
 static void
 reader(void *v)
 {
@@ -755,16 +992,21 @@ reader(void *v)
 	unlock(&s->lk);
 	for(;;){
 		lock(&s->lk);
-		if(s->pushing){	/* a push stops the reader */
+		if(s->pushing || s->closed){	/* both stop the reader */
 			unlock(&s->lk);
 			break;
 		}
+		k = s->plain && s->nbuf > 0;
 		unlock(&s->lk);
-		n = b == nil ? -1 : read(s->data, b, m);
+		if(k){	/* one read ahead */
+			semacquire(&s->more, 1);
+			continue;
+		}
+		n = b == nil ? -1 : pread(s->data, b, m, -1);
 		lock(&s->lk);
-		if(n < 0 && s->pushing){
+		if(n < 0 && (s->pushing || interrupted())){
 			unlock(&s->lk);
-			break;
+			continue;
 		}
 		if(n <= 0 || s->closed){
 			s->eof = 1;
@@ -786,10 +1028,13 @@ reader(void *v)
 		memmove(s->buf + s->nbuf + k, b, n);
 		s->nbuf += k + n;
 		unlock(&s->lk);
+		news(s);
 	}
 	lock(&s->lk);
 	s->reading = 0;
+	s->readerpid = 0;
 	unlock(&s->lk);
+	news(s);
 	free(b);
 	sockput(s);
 }
@@ -804,12 +1049,14 @@ connected(Sock *s, int ctl, int data)
 	unlock(&s->lk);
 }
 
-/* the program waits to receive: read the connection */
+/* the program waits to receive: read the connection, or the plain fd */
 static void
-startreader(Sock *s)
+startreader(Sock *s, int fd)
 {
 	lock(&s->lk);
-	if(s->reading || s->pushing || s->eof || s->data < 0 || s->type != Sockstream && !s->unix){
+	if(s->plain && s->data < 0 && !s->eof)
+		s->data = dup(fd, -1);
+	if(s->reading || s->pushing || s->closed || s->eof || s->data < 0 || s->type != Sockstream && !s->unix){
 		unlock(&s->lk);
 		return;
 	}
@@ -860,12 +1107,8 @@ pusher(void *v)
 	int fd;
 
 	s = v;
-	/* the reader stops at its next read or when the note interrupts it */
-	while(s->reading){
-		if(s->readerpid > 0)
-			postnote(PNPROC, s->readerpid, "cxx9: stop reading");
-		sleep(5);
-	}
+	while(s->reading)
+		stopreader(s);
 	fd = -1;
 	if(s->nbuf == 0 && !s->eof)	/* else that was the protocol's */
 		fd = s->push(s->data, s->pusharg);
@@ -882,6 +1125,7 @@ pusher(void *v)
 	}
 	s->pushing = 0;
 	unlock(&s->lk);
+	news(s);
 	sockput(s);
 }
 
@@ -897,7 +1141,7 @@ __cxx_sockpush(int fd, int (*push)(int, void*), void *arg)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(s->type != Sockstream || s->data < 0)
 		return seterrno(Enotconn);
@@ -929,7 +1173,7 @@ __cxx_sockpushed(int fd)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	return s->pushed;
 }
@@ -952,6 +1196,7 @@ dialer(void *v)
 	s->dialing = 0;
 	s->dialed = 1;
 	unlock(&s->lk);
+	news(s);
 	sockput(s);
 }
 
@@ -961,7 +1206,7 @@ connect(int fd, const Sockaddr *a, uint)
 	Sock *s;
 	int ctl, data;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(s->type != Sockstream)
 		return seterrno(Einval);
@@ -1018,6 +1263,7 @@ dgramreader(void *v)
 			s->ndgram++;
 		}
 		unlock(&s->lk);
+		news(s);
 	}
 	free(h);
 	sockput(s);
@@ -1058,7 +1304,7 @@ __cxx_bind(int fd, const Sockaddr *a, uint)
 	Sock *s;
 	uchar *ip;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(a->family != Afinet)
 		return seterrno(Eafnosupport);
@@ -1103,6 +1349,7 @@ listener(void *v)
 		s->calls[s->ncall][1] = data;
 		s->ncall++;
 		unlock(&s->lk);
+		news(s);
 	}
 	sockput(s);
 }
@@ -1112,7 +1359,7 @@ __cxx_listen(int fd, int)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(s->type != Sockstream)
 		return seterrno(Einval);
@@ -1134,12 +1381,14 @@ int
 __cxx_accept(int fd, Sockaddr *a, uint *n)
 {
 	Sock *s, *c;
+	Waiter *w;
 	NetConnInfo *ni;
 	int cfd, ctl, data;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	__cxx_netflush();
+	w = nil;
 	for(;;){
 		lock(&s->lk);
 		if(s->ncall > 0)
@@ -1147,13 +1396,14 @@ __cxx_accept(int fd, Sockaddr *a, uint *n)
 		unlock(&s->lk);
 		if(s->nonblock)
 			return seterrno(Eagain);
-		sleep(5);
+		waitfor(&w, s);
 	}
 	ctl = s->calls[0][0];
 	data = s->calls[0][1];
 	s->ncall--;
 	memmove(s->calls[0], s->calls[1], s->ncall * sizeof s->calls[0]);
 	unlock(&s->lk);
+	waitend(w);
 	if((cfd = socket(Afinet, Sockstream, 0)) < 0){
 		close(data);
 		close(ctl);
@@ -1179,6 +1429,7 @@ long
 __cxx_send(int fd, const void *b, long n, int flags)
 {
 	Sock *s;
+	Waiter *w;
 	Msghdr m;
 	Iovec v;
 	long r;
@@ -1196,11 +1447,10 @@ __cxx_send(int fd, const void *b, long n, int flags)
 	}
 	if(s->type != Sockstream || s->data < 0)
 		return seterrno(Enotconn);
-	while(s->pushing){
+	for(w = nil; s->pushing; waitfor(&w, s))
 		if(s->nonblock)
 			return seterrno(Eagain);
-		sleep(5);
-	}
+	waitend(w);
 	if(__cxx_netbatch && s->out == nil)
 		s->out = malloc(Nout);
 	hold = __cxx_netbatch && s->out != nil && n <= Nout;
@@ -1228,12 +1478,14 @@ long
 recvfrom(int fd, void *b, long n, int flags, Sockaddr *a, uint *len)
 {
 	Sock *s;
+	Waiter *w;
 	Dgram *d;
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(s->type == Sockstream)
 		return __cxx_recv(fd, b, n, flags);
+	w = nil;
 	for(;;){
 		lock(&s->lk);
 		if(s->ndgram > 0)
@@ -1241,7 +1493,7 @@ recvfrom(int fd, void *b, long n, int flags, Sockaddr *a, uint *len)
 		unlock(&s->lk);
 		if(s->nonblock)
 			return seterrno(Eagain);
-		sleep(5);
+		waitfor(&w, s);
 	}
 	d = &s->dgram[s->dgram0];
 	if(n > d->n)
@@ -1252,6 +1504,7 @@ recvfrom(int fd, void *b, long n, int flags, Sockaddr *a, uint *len)
 	s->dgram0 = (s->dgram0 + 1) % Ndgram;
 	s->ndgram--;
 	unlock(&s->lk);
+	waitend(w);
 	return n;
 }
 
@@ -1287,6 +1540,7 @@ long
 __cxx_recv(int fd, void *b, long n, int flags)
 {
 	Sock *s;
+	Waiter *w;
 	Msghdr m;
 	Iovec v;
 
@@ -1305,15 +1559,16 @@ __cxx_recv(int fd, void *b, long n, int flags)
 	if(s->data < 0)
 		return seterrno(Enotconn);
 	__cxx_netflush();
+	w = nil;
 	for(;;){
-		startreader(s);
+		startreader(s, fd);
 		lock(&s->lk);
 		if(s->nbuf > 0 || s->eof)
 			break;
 		unlock(&s->lk);
 		if(s->nonblock)
 			return seterrno(Eagain);
-		sleep(5);
+		waitfor(&w, s);
 	}
 	if(n > s->nbuf)
 		n = s->nbuf;
@@ -1321,7 +1576,77 @@ __cxx_recv(int fd, void *b, long n, int flags)
 	s->nbuf -= n;
 	memmove(s->buf, s->buf + n, s->nbuf);
 	unlock(&s->lk);
+	waitend(w);
 	return n;
+}
+
+/*
+ * read (rdwr.c): a socket's is recv.  Another fd's, once it was waited
+ * for or must not block, takes what its reader has; without a reader it is
+ * read here.  The end is told once, as a file or a terminal can have more
+ * after it, and a pipe gives it again.
+ */
+static long
+sockread(int fd, void *b, long n)
+{
+	Sock *s;
+	Waiter *w;
+	long len;
+
+	if(n <= 0 || (s = findsock(fd)) == nil)
+		return pread(fd, b, n, -1);
+	if(!s->plain)
+		return __cxx_recv(fd, b, n, 0);
+	w = nil;
+	for(;;){
+		lock(&s->lk);
+		if(s->nbuf > 0 || s->eof)
+			break;
+		if(!s->reading && !s->nonblock){
+			unlock(&s->lk);
+			waitend(w);
+			return pread(fd, b, n, -1);
+		}
+		unlock(&s->lk);
+		if(s->nonblock && pipelen(fd) == 0 && s->nbuf == 0 && !s->eof){
+			startreader(s, fd);	/* for the next time */
+			waitend(w);
+			return seterrno(Eagain);
+		}
+		startreader(s, fd);
+		waitfor(&w, s);
+	}
+	if(s->nbuf > 0){
+		len = nhgetl(s->buf);
+		if(n >= len){
+			n = len;
+			memmove(b, s->buf + 4, n);
+			s->nbuf -= 4 + n;
+			memmove(s->buf, s->buf + 4 + n, s->nbuf);
+		}else{
+			memmove(b, s->buf + 4, n);
+			s->nbuf -= n;
+			memmove(s->buf + 4, s->buf + 4 + n, s->nbuf - 4);
+			hnputl(s->buf, len - n);
+		}
+		if(s->nbuf == 0 && s->reading)
+			semrelease(&s->more, 1);
+	}else{
+		s->eof = 0;
+		n = 0;
+	}
+	unlock(&s->lk);
+	waitend(w);
+	return n;
+}
+
+/* write (rdwr.c): a socket's is send */
+static long
+sockwrite(int fd, void *b, long n)
+{
+	if(realsock(fd) == nil)
+		return pwrite(fd, b, n, -1);
+	return __cxx_send(fd, b, n, 0);
 }
 
 static long srvseq;
@@ -1453,6 +1778,7 @@ long
 recvmsg(int fd, Msghdr *m, int flags)
 {
 	Sock *s;
+	Waiter *w;
 	Cmsghdr *c;
 	Rec *r;
 	uchar *b, *p;
@@ -1463,19 +1789,24 @@ recvmsg(int fd, Msghdr *m, int flags)
 		return seterrno(Ebadf);
 	if(!s->unix)
 		return seterrno(Einval);
+	w = nil;
 	for(;;){
-		startreader(s);
+		startreader(s, fd);
 		lock(&s->lk);
 		if(s->nbuf > 0)
 			break;
 		if(s->eof){
 			unlock(&s->lk);
+			waitend(w);
 			return 0;
 		}
 		unlock(&s->lk);
-		if(s->nonblock || flags & Msgdontwait)
+		/* what is in the pipe, the reader is about to have */
+		if((s->nonblock || flags & Msgdontwait) && pipelen(fd) == 0 && s->nbuf == 0){
+			waitend(w);
 			return seterrno(Eagain);
-		sleep(5);
+		}
+		waitfor(&w, s);
 	}
 	/* take the message out of the buffer */
 	len = nhgetl(s->buf);
@@ -1485,6 +1816,7 @@ recvmsg(int fd, Msghdr *m, int flags)
 	s->nbuf -= 4 + len;
 	memmove(s->buf, s->buf + 4 + len, s->nbuf);
 	unlock(&s->lk);
+	waitend(w);
 	if(b == nil)
 		return seterrno(Enomem);
 	m->flags = 0;
@@ -1543,10 +1875,12 @@ int
 __cxx_fddup(int fd, int nfd)
 {
 	Sock *s;
+	int bad;
 
 	if(__cxx_isshm(fd))
 		return __cxx_shmdup(fd, nfd);
-	if((s = getsock(fd)) == nil)
+	/* a plain one too: what is read ahead is for both */
+	if((s = anysock(fd, &bad)) == nil)
 		return nfd;
 	if(nfd >= Nsock){
 		close(nfd);
@@ -1562,22 +1896,6 @@ __cxx_fddup(int fd, int nfd)
 	return nfd;
 }
 
-static int
-readable(Sock *s)
-{
-	int r;
-
-	lock(&s->lk);
-	if(s->type == Sockdgram)
-		r = s->ndgram > 0;
-	else if(s->listening)
-		r = s->ncall > 0;
-	else
-		r = s->nbuf > 0 || s->eof;
-	unlock(&s->lk);
-	return r;
-}
-
 /* a send of as much as a socket holds would be taken, or fail */
 static int
 writable(Sock *s)
@@ -1590,58 +1908,149 @@ writable(Sock *s)
 	return s->nout == 0 && room(s, Nout) >= Nout;
 }
 
+/* poll's revents for fd; *tick is set if what it waits for has no news */
+static int
+state(int fd, int want, int *tick)
+{
+	Sock *s;
+	int bad, r;
+
+	want &= Pollin|Pollout;
+	if(fd == 0 && __cxx_stdinready != nil){
+		if(want & Pollin && !__cxx_stdinready()){
+			*tick = 1;
+			want &= ~Pollin;
+		}
+		return want;
+	}
+	if((s = anysock(fd, &bad)) == nil)
+		return bad ? Pollnval : want;
+	if(want & Pollin)
+		startreader(s, fd);
+	r = 0;
+	lock(&s->lk);
+	if(s->type == Sockdgram){
+		if(s->ndgram > 0)
+			r = Pollin;
+	}else if(s->listening){
+		if(s->ncall > 0)
+			r = Pollin;
+	}else{
+		if(s->nbuf > 0 || s->eof)
+			r = Pollin;
+		if(s->eof && s->unix)
+			r |= Pollhup;
+		if(s->dialed && s->data < 0)
+			r |= Pollerr;
+	}
+	unlock(&s->lk);
+	if(want & Pollout){
+		if(writable(s))
+			r |= Pollout;
+		else if(s->dialed && !s->pushing)
+			*tick = 1;	/* a full queue */
+	}
+	return r & (want|Pollerr|Pollhup);
+}
+
+/* us is the longest to wait, -1 for no limit */
+static int
+pollfds(Pollfd *p, int n, vlong us)
+{
+	Waiter *w;
+	vlong end, ms;
+	int i, k, tick;
+
+	__cxx_netflush();
+	end = us > 0 ? nsec() + us*1000 : 0;
+	w = nil;
+	for(;;){
+		k = 0;
+		tick = 0;
+		for(i = 0; i < n; i++){
+			p[i].revents = p[i].fd < 0 ? 0 : state(p[i].fd, p[i].events, &tick);
+			if(p[i].revents != 0)
+				k++;
+		}
+		if(k > 0 || us == 0)
+			break;
+		if(w == nil){
+			waitadd(&w, n);
+			if(w != nil){
+				for(i = 0; i < n; i++)
+					w->s[i] = findsock(p[i].fd);
+				waitlist(w);
+				continue;	/* news since the look */
+			}
+		}
+		ms = -1;
+		if(us > 0 && (ms = (end - nsec() + 999999) / 1000000) <= 0)
+			break;
+		if(tick && (ms < 0 || ms > Tick))
+			ms = Tick;
+		waitsleep(w, ms);
+	}
+	waitend(w);
+	return k;
+}
+
+int
+poll(Pollfd *p, ulong n, int ms)
+{
+	return pollfds(p, n, ms < 0 ? -1 : ms*1000LL);
+}
+
 /* the sets are of Nsock bits; us is the longest to wait, -1 for no limit */
 int
 __cxx_select(int nfd, uvlong *r, uvlong *w, uvlong *e, vlong us)
 {
-	uvlong ro[Nsock/64], wo[Nsock/64], rd, wr, bit;
-	Sock *s;
-	vlong end;
-	int fd, i, k;
+	Pollfd *p;
+	uvlong bit;
+	int fd, i, k, n;
 
-	__cxx_netflush();
 	if(nfd > Nsock)
 		nfd = Nsock;
-	end = nsec() + us*1000;
-	for(;;){
-		memset(ro, 0, sizeof ro);
-		memset(wo, 0, sizeof wo);
-		k = 0;
-		for(fd = 0; fd < nfd; fd++){
-			i = fd/64;
-			bit = 1ULL<<fd%64;
-			rd = r != nil ? r[i] & bit : 0;
-			wr = w != nil ? w[i] & bit : 0;
-			if((rd | wr) == 0)
-				continue;
-			if((s = getsock(fd)) == nil){
-				if(fd == 0 && rd && __cxx_stdinready != nil && __cxx_stdinready()){
-					ro[i] |= bit;
-					k++;
-				}
-				continue;
-			}
-			if(rd)
-				startreader(s);
-			if(rd && readable(s)){
-				ro[i] |= bit;
-				k++;
-			}
-			if(wr && writable(s)){
-				wo[i] |= bit;
-				k++;
-			}
-		}
-		if(k > 0 || (us >= 0 && nsec() >= end))
-			break;
-		sleep(5);
+	if((p = malloc((nfd > 0 ? nfd : 1) * sizeof *p)) == nil)
+		return seterrno(Enomem);
+	n = 0;
+	for(fd = 0; fd < nfd; fd++){
+		i = fd/64;
+		bit = 1ULL<<fd%64;
+		p[n].fd = fd;
+		p[n].events = 0;
+		if(r != nil && r[i] & bit)
+			p[n].events |= Pollin;
+		if(w != nil && w[i] & bit)
+			p[n].events |= Pollout;
+		if(p[n].events != 0)
+			n++;
 	}
+	pollfds(p, n, us);
+	for(i = 0; i < n; i++)
+		if(p[i].revents & Pollnval){
+			free(p);
+			return seterrno(Ebadf);
+		}
 	if(r != nil)
-		memmove(r, ro, sizeof ro);
+		memset(r, 0, Nsock/8);
 	if(w != nil)
-		memmove(w, wo, sizeof wo);
+		memset(w, 0, Nsock/8);
 	if(e != nil)
-		memset(e, 0, sizeof ro);
+		memset(e, 0, Nsock/8);
+	k = 0;
+	for(i = 0; i < n; i++){
+		fd = p[i].fd;
+		bit = 1ULL<<fd%64;
+		if(p[i].events & Pollin && p[i].revents & (Pollin|Pollhup|Pollerr)){
+			r[fd/64] |= bit;
+			k++;
+		}
+		if(p[i].events & Pollout && p[i].revents & (Pollout|Pollerr)){
+			w[fd/64] |= bit;
+			k++;
+		}
+	}
+	free(p);
 	return k;
 }
 
@@ -1650,18 +2059,23 @@ ioctl(int fd, ulong req, ...)
 {
 	Sock *s;
 	va_list arg;
-	int *p;
+	int *p, bad;
 
-	if((s = getsock(fd)) == nil)
+	if((s = anysock(fd, &bad)) == nil)
 		return seterrno(Ebadf);
 	va_start(arg, req);
 	p = va_arg(arg, int*);
 	va_end(arg);
 	switch(req){
 	case Fionread:
-		startreader(s);
+		startreader(s, fd);
 		lock(&s->lk);
 		*p = s->nbuf;
+		if(s->unix && s->nbuf > 0){	/* the first message's */
+			*p = nhgetl(s->buf);
+			if(!s->plain)
+				*p -= 1 + s->buf[4]*sizeof(Rec);
+		}
 		unlock(&s->lk);
 		return 0;
 	case Fionbio:
@@ -1677,15 +2091,23 @@ fcntl(int fd, int cmd, ...)
 	Sock *s;
 	va_list arg;
 	void *p;
-	int v;
+	int bad, v;
 
 	if(cmd == Fdupfd || cmd == Fdupfdcloexec){
 		if((v = dup(fd, -1)) < 0)
 			return seterrno(Ebadf);
 		return __cxx_fddup(fd, v);
 	}
+	if(cmd == Fsetfl){
+		va_start(arg, cmd);
+		v = va_arg(arg, int);
+		va_end(arg);
+		if((s = v & Ononblock ? anysock(fd, &bad) : findsock(fd)) != nil)
+			s->nonblock = (v & Ononblock) != 0;
+		return 0;
+	}
 	/* a file's: no flags, close-on-exec is fixed at open; locks in flock.c */
-	if((s = getsock(fd)) == nil){
+	if((s = findsock(fd)) == nil || s->plain){
 		switch(cmd){
 		case Fgetlk:
 		case Fsetlk:
@@ -1696,9 +2118,9 @@ fcntl(int fd, int cmd, ...)
 			return __cxx_filelock(fd, cmd, p);
 		case Fgetfd:
 		case Fsetfd:
-		case Fgetfl:
-		case Fsetfl:
 			return 0;
+		case Fgetfl:
+			return s != nil && s->nonblock ? Ononblock : 0;
 		}
 		return seterrno(Einval);
 	}
@@ -1708,12 +2130,6 @@ fcntl(int fd, int cmd, ...)
 		return 0;
 	case Fgetfl:
 		return s->nonblock ? Ononblock : 0;
-	case Fsetfl:
-		va_start(arg, cmd);
-		v = va_arg(arg, int);
-		va_end(arg);
-		s->nonblock = (v & Ononblock) != 0;
-		return 0;
 	}
 	return seterrno(Einval);
 }
@@ -1730,7 +2146,7 @@ getsockopt(int fd, int level, int opt, int *v, uint *n)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(v == nil || n == nil || *n < sizeof *v)
 		return seterrno(Einval);
@@ -1748,7 +2164,7 @@ sockname(int fd, Sockaddr *a, uint *n, int remote)
 	Sock *s;
 	char addr[64], port[16];
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	if(remote && s->data < 0)
 		return seterrno(Enotconn);
@@ -1784,7 +2200,7 @@ shutdown(int fd, int)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil)
+	if((s = realsock(fd)) == nil)
 		return seterrno(Ebadf);
 	flush(s, 1);
 	if(s->ctl >= 0 && !s->listening && s->type == Sockstream)
