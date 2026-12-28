@@ -46,8 +46,9 @@ open(const char *name, int flags, mode_t mode = 0)
 	return __cxx_open(name, flags, mode);
 }
 #else
-/* C: zlib and liblzma, which pass the mode */
-#define open	__cxx_open
+/* C: the mode is optional too */
+#define __cxx_open3(name, flags, mode, ...)	__cxx_open(name, flags, mode)
+#define open(...)	__cxx_open3(__VA_ARGS__, 0, 0)
 #endif
 
 #endif

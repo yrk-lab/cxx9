@@ -6,6 +6,10 @@
 #ifndef __CXX_LIMITS_H
 #define __CXX_LIMITS_H
 
+#ifndef __cplusplus
+#include <stddef.h>	/* C has what C++ compilers predefine there */
+#endif
+
 #define CHAR_BIT	__CHAR_BIT__
 #define MB_LEN_MAX	4		/* UTFmax */
 #define SCHAR_MIN	(-__SCHAR_MAX__-1)

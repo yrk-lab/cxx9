@@ -2,7 +2,7 @@
  * POSIX sys/socket.h: TCP and UDP over /net (rt/net.c).  Other headers of this
  * directory that belong with it: netinet/in.h, arpa/inet.h, netdb.h,
  * sys/select.h and sys/ioctl.h.  They ask for no other header here, so
- * a C program with another C library (npe) can use them too.
+ * a C program with another C library can use them too.
  *
  * Plan 9's libc has a bind, a listen and an accept, and libthread a send
  * and a recv: these are __cxx_bind and so on, by macros in C and

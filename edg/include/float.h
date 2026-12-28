@@ -2,6 +2,10 @@
 #ifndef __CXX_FLOAT_H
 #define __CXX_FLOAT_H
 
+#ifndef __cplusplus
+#include <stddef.h>	/* C has what C++ compilers predefine there */
+#endif
+
 #define FLT_RADIX	__FLT_RADIX__
 #define FLT_ROUNDS	1
 #define FLT_EVAL_METHOD	0

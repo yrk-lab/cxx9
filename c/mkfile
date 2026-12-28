@@ -1,0 +1,42 @@
+# The library for C programs: libcxx9.a$O, and main.$O or, for a program
+# of libthread's (one that uses SDL), threadmain.$O to link before it.
+# The program is compiled with
+#	-p '-Dmain=__cxxmain' -I$CXX9/c/include -I$CXX9/edg/include -I$CXX9/include
+</$objtype/mkfile
+
+CFLAGS=-FVw `{grep -s '[ 	]intptr;' /$objtype/include/u.h || echo '-Dintptr=long'}
+# 9front, or the 4th edition (9legacy)
+SYS=`{if(grep -s tmfmtinstall /sys/include/libc.h) echo 9front; if not echo 9legacy}
+
+<../files.mk
+
+LIB=libcxx9.a$O
+OFILES=${CXXRT:%=rt.%.$O} rt.tm$SYS.$O ${CXXEDG:%=edg.%.$O} edg.cas$SYS.$O ctors.$O
+
+all:V: $LIB main.$O threadmain.$O
+
+$LIB: $OFILES
+	rm -f $target
+	ar vu $target $prereq
+
+rt.%.$O: ../rt/%.c ../rt/cxx.h
+	$CC $CFLAGS -o $target ../rt/$stem.c
+
+edg.%.$O: ../edg/%.c ../rt/cxx.h
+	$CC $CFLAGS -I../rt -o $target ../edg/$stem.c
+
+# its macros paste names, which only cpp does
+edg.atomic.$O: ../edg/atomic.c
+	$CC $CFLAGS -p -o $target $prereq
+
+ctors.$O: ctors.c
+	$CC $CFLAGS $prereq
+
+main.$O: ../edg/main.c ../rt/cxx.h
+	$CC $CFLAGS -I../rt -o $target ../edg/main.c
+
+threadmain.$O: ../edg/threadmain.c ../rt/cxx.h
+	$CC $CFLAGS -I../rt -o $target ../edg/threadmain.c
+
+clean:V:
+	rm -f *.[$OS] *.a[$OS]
