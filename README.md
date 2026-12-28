@@ -103,8 +103,11 @@ On Plan 9:
     mk 'SYS=9legacy' test   # on the 4th edition
     mk 'cxx=clang' test     # with clang and its installed runtime
 
-The C++ tests are with the front ends: edg9's test and libcxx/test,
-and plan9/test/kencc/cxx.rc in the llvm-project fork.
+test/cxx has C++ tests for llvm-cbe's way: test/cxx.sh, on Linux,
+translates them and writes what each must print, and test/cxx.mk builds
+and compares them on Plan 9.  The other front ends have their own:
+edg9's test and libcxx/test, and plan9/test/kencc/cxx.rc in the
+llvm-project fork.
 
 ## Not there
 

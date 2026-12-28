@@ -22,9 +22,12 @@ for(i in cc 6c 6l ld)
 	}
 cp /sys/src/cmd/ar.c sys/src/cmd
 cp /sys/man/1/* sys/man/1
-patch=ape/patch
-if(test -f /bin/patch) patch=patch
-$patch -p1 <$here/$sys.diff || exit patch
+# a system that knows it already needs no diff
+if(! grep -s pragdupok sys/src/cmd/cc/macbody){
+	patch=ape/patch
+	if(test -f /bin/patch) patch=patch
+	$patch -p1 <$here/$sys.diff || exit patch
+}
 
 # libraries go to a copy of the system's
 dircp /$objtype/lib lib

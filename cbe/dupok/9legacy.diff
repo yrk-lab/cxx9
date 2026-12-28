@@ -66,6 +66,51 @@
  	while(getnsc() != '\n')
  		;
  	return;
+--- a/sys/src/cmd/6c/cgen.c
++++ b/sys/src/cmd/6c/cgen.c
+@@ -1392,7 +1392,7 @@
+ 	Prog *p1;
+ 	Node nod0, nod1, nod2, nod3, nod4, *l, *r;
+ 	Type *t;
+-	int c, mt, mo;
++	int c, mt, mo, re;
+ 	vlong o0, o1;
+ 
+ 	if(n == Z || n->type == T)
+@@ -1674,6 +1674,7 @@
+ 		}
+ 		o0 = n->xoffset;
+ 		o1 = nn->xoffset;
++		re = w % ewidth[mt];
+ 		w /= ewidth[mt];
+ 		while(--w >= 0) {
+ 			gins(mo, n, &nod0);
+@@ -1681,6 +1682,13 @@
+ 			n->xoffset += ewidth[mt];
+ 			nn->xoffset += ewidth[mt];
+ 		}
++		/* odd length of packed structure */
++		while(--re >= 0) {
++			gins(AMOVB, n, &nod0);
++			gins(AMOVB, &nod0, nn);
++			n->xoffset += 1;
++			nn->xoffset += 1;
++		}
+ 		n->xoffset = o0;
+ 		nn->xoffset = o1;
+ 		if(nn == &nod2)
+@@ -1750,6 +1758,11 @@
+ 	gins(ACLD, Z, Z);
+ 	gins(AREP, Z, Z);
+ 	gins(AMOVSL, Z, Z);
++	if(w & (SZ_INT-1)) {
++		gins(AMOVL, nodconst(w & (SZ_INT-1)), &nod3);
++		gins(AREP, Z, Z);
++		gins(AMOVSB, Z, Z);
++	}
+ 	if(c & 4) {
+ 		gins(APOPQ, Z, &nod3);
+ 		reg[D_CX]--;
 --- a/sys/src/cmd/6c/txt.c
 +++ b/sys/src/cmd/6c/txt.c
 @@ -1459,6 +1459,8 @@

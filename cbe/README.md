@@ -42,6 +42,10 @@ cxa_exception_storage, cxa_personality and cxa_noexception, with
 clang/callmain.c is $lib/callmain.6, and on 9legacy
 clang/main9legacy.s $lib/main9legacy.6: _main there calls main itself.
 
+9legacy's 6c leaves out the odd bytes when it copies a structure whose
+size is no multiple of a word's, and the C has such structures:
+cbe/dupok's diff for 9legacy corrects that too.
+
 ## Not there
 
 - alloca and arrays of variable size.
