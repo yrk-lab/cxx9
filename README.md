@@ -47,7 +47,8 @@ conf/cxx9rev and the fork in plan9/cxx/cxx9rev.  A change here that
 breaks one of them changes both.
 
 rt/*.c and edg/*.c compile with 5c, 6c, 7c and 8c, on 9front and on
-the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c.
+the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c, and
+edg/cas9front.c or edg/cas9legacy.c.
 7c's has been compiled, not run.
 edg/atomic.c needs cc's -p.
 
@@ -78,10 +79,12 @@ what then differs.
 ## Sockets
 
 rt/net.c has BSD sockets over /net: TCP, connect with or without
-waiting, select, and names through /net/cs.  A process for each
-connection reads into a buffer, and select looks at the buffers every
-5 ms.  There is no UDP yet and sockets are asked for as AF_INET; a
-listening one takes IPv6 calls too.
+waiting, UDP, select, and names through /net/cs.  A process for each
+connection and each UDP socket reads into a buffer, and select looks at
+the buffers every 5 ms.  Sockets are asked for as AF_INET; a listening
+one takes IPv6 calls too.  Standard input can be selected if the
+program has a __cxx_stdinready (rt/net.c), and what is sent between two
+waits goes in one write if it sets __cxx_netbatch.
 
 In C, bind, listen, accept, send, recv and close are macros
 (sys/socket.h says why).  C++ has overloads of the first five, and
@@ -105,7 +108,7 @@ and plan9/test/kencc/cxx.rc in the llvm-project fork.
 
 ## Not there
 
-- poll, and select for anything but sockets.
+- poll, and select for files.
 - Locales other than "C".
 - Process-wide getrusage: a thread is a process, and it gives the
   calling one's.

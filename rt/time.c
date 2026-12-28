@@ -338,11 +338,15 @@ clock_gettime(int, Timespec *ts)
 	return 0;
 }
 
+void	(*__cxx_presleep)(void);	/* cxx.h */
+
 int
 nanosleep(Timespec *ts, Timespec *rem)
 {
 	vlong ms;
 
+	if(__cxx_presleep != nil)
+		__cxx_presleep();
 	ms = ts->tv_sec*1000 + (ts->tv_nsec + 999999) / 1000000;
 	if(ms > 0)
 		sleep(ms);

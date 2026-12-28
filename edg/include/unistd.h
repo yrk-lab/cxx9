@@ -51,8 +51,22 @@ long	pathconf(const char*, int);
 long	read(int, void*, long);
 long	write(int, const void*, long);
 int	pipe(int*);
+int	__cxx_dup(int);
+int	dup2(int, int);
+int	fork(void);
+int	setsid(void);
+int	execvp(const char*, char *const*);
+void	_exit(int);
+unsigned int	getuid(void);
 off_t	seek(int, off_t, int);
 #ifdef __cplusplus
+}
+
+/* libc's has two arguments */
+inline int
+dup(int fd)
+{
+	return __cxx_dup(fd);
 }
 #endif
 

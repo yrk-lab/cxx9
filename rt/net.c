@@ -1,11 +1,18 @@
 /*
  * BSD sockets (include/sys/socket.h and its like) over Plan 9's /net:
- * TCP only.  A socket's number is an fd open on /dev/null, so it is
+ * TCP and UDP.  A socket's number is an fd open on /dev/null, so it is
  * small and unique; the conversation's own fds stay inside.  A process
  * per connected socket reads into a buffer, one per listening socket
- * takes calls, and one dials when a connect must not block, so select
- * only looks at those.  Sockets whose processes still run are freed by
- * the last one.
+ * takes calls, one per UDP socket takes datagrams, and one dials when a
+ * connect must not block, so select only looks at those.  Sockets whose
+ * processes still run are freed by the last one.
+ *
+ * A send is a write, so two sends can arrive apart.  A program that
+ * would have what it sends between two waits arrive together, in one
+ * write, sets __cxx_netbatch: then a send waits in the socket's buffer
+ * until that is full, or the program selects, receives, accepts, closes
+ * or calls __cxx_netflush, as it must before it sleeps (rt/time.c's
+ * __cxx_presleep).
  *
  * It uses libc and libip, and besides them only __errno and
  * __cxx_netproc (netproc.c).
@@ -16,20 +23,39 @@
 
 enum
 {
-	Nsock		= 64,		/* include/sys/select.h's FD_SETSIZE */
+	Nsock		= 1024,		/* include/sys/select.h's FD_SETSIZE */
 	Ncall		= 8,		/* calls waiting for accept */
 	Nread		= 8192,
+	Nout		= 16*1024,	/* sends held */
+	Ndgram		= 64,		/* datagrams waiting for recvfrom */
+	Mtu		= 2048,		/* the longest kept */
 
 	/* include/sys/socket.h, netdb.h, sys/ioctl.h */
+	Afunspec	= 0,
 	Afinet		= 2,
 	Afinet6		= 10,
 	Sockstream	= 1,
+	Sockdgram	= 2,
+	Protocoltcp	= 6,
+	Protocoludp	= 17,
+	Solsocket	= 1,
+	Soerror		= 4,
 	Fgetfl		= 3,
 	Fsetfl		= 4,
 	Ononblock	= 04000,
+	Aipassive	= 1,
+	Ainumerichost	= 4,
+	Eainoname	= -2,
 	Eaifail		= -4,
+	Eaifamily	= -6,
+	Eaimemory	= -10,
 	Fionread	= 0x541B,
 	Fionbio		= 0x5421,
+
+	/* include/net/if.h */
+	Iffup		= 1,
+	Iffbroadcast	= 2,
+	Iffloopback	= 8,
 
 	/* include/errno.h */
 	Eio		= 5,
@@ -38,28 +64,17 @@ enum
 	Enomem		= 12,
 	Einval		= 22,
 	Epipe		= 32,
+	Emsgsize	= 90,
 	Eafnosupport	= 97,
+	Eaddrinuse	= 98,
 	Econnreset	= 104,
 	Eisconn		= 106,
+	Enotconn	= 107,
+	Econnrefused	= 111,
 	Einprogress	= 115,
 };
 
-/*
- * include/sys/socket.h, netinet/in.h, netdb.h.  The addresses are
- * structures within structures there, which places them, so here too.
- */
-typedef struct Inaddr Inaddr;
-struct Inaddr
-{
-	u32int	a;		/* network order, as the ports are */
-};
-
-typedef struct Inaddr6 Inaddr6;
-struct Inaddr6
-{
-	uchar	a[16];
-};
-
+/* include/sys/socket.h, netinet/in.h, netdb.h */
 typedef struct Sockaddr Sockaddr;
 struct Sockaddr
 {
@@ -72,19 +87,21 @@ struct Sockaddr4
 {
 	u16int	family;
 	uchar	port[2];
-	Inaddr	addr;
+	uchar	addr[4];
 	char	zero[8];
 };
 
 typedef struct Sockaddr6 Sockaddr6;
+#pragma pack on
 struct Sockaddr6
 {
 	u16int	family;
 	uchar	port[2];
 	u32int	flowinfo;
-	Inaddr6	addr;
+	uchar	addr[16];
 	u32int	scopeid;
 };
+#pragma pack off
 
 typedef struct Addrinfo Addrinfo;
 struct Addrinfo
@@ -99,6 +116,33 @@ struct Addrinfo
 	Addrinfo	*next;
 };
 
+/* include/ifaddrs.h's, and what its pointers point to */
+typedef struct Ifaddrs Ifaddrs;
+struct Ifaddrs
+{
+	Ifaddrs	*next;
+	char	*name;
+	uint	flags;
+	Sockaddr	*addr;
+	Sockaddr	*mask;
+	Sockaddr	*broad;
+	void	*data;
+	union {
+		Sockaddr	a;
+		Sockaddr6	a6;
+	} a[3];
+	char	dev[64];
+};
+
+typedef struct Dgram Dgram;
+struct Dgram
+{
+	uchar	ip[IPaddrlen];
+	uchar	port[2];
+	int	n;
+	uchar	data[Mtu];
+};
+
 typedef struct Sock Sock;
 struct Sock
 {
@@ -106,6 +150,7 @@ struct Sock
 	int ref;	/* the socket and each running process */
 	int closed;
 	int family;
+	int type;
 	int nonblock;
 	int port;	/* bound */
 	char addr[64];	/* dial string */
@@ -124,12 +169,26 @@ struct Sock
 	int listening;
 	int calls[Ncall][2];	/* ctl, data */
 	int ncall;
+
+	uchar *out;	/* sent, not yet written */
+	int nout;
+	int outerr;
+
+	Dgram *dgram;	/* [Ndgram], in a ring */
+	int dgram0;
+	int ndgram;
 };
 
 extern int	*__errno(void);
+extern long	__cxx_recv(int, void*, long, int);
+extern long	recvfrom(int, void*, long, int, Sockaddr*, uint*);
 extern int	__cxx_netproc(void (*)(void*), void*);
 
 const uchar	in6addr_any[16];
+int	__cxx_netbatch;
+int	(*__cxx_stdinready)(void);	/* rt/stdio.c's __cxx_stdinread would not wait */
+static uchar	noaddr[4];
+static int	udpbind(Sock*);
 static Sock *socks[Nsock];
 static Lock tablock;
 static int fmtdone;
@@ -173,6 +232,8 @@ sockput(Sock *s)
 		close(s->calls[i][0]);
 		close(s->calls[i][1]);
 	}
+	free(s->out);
+	free(s->dgram);
 	free(s->buf);
 	free(s);
 }
@@ -187,7 +248,8 @@ socket(int d, int t, int)
 		fmtinstall('I', eipfmt);
 		fmtdone = 1;
 	}
-	if(d != Afinet || t != Sockstream)	/* tcp!*!port takes IPv6 too */
+	/* tcp!*!port takes IPv6 too */
+	if(d != Afinet || t != Sockstream && t != Sockdgram)
 		return seterrno(Eafnosupport);
 	if((fd = open("/dev/null", OREAD)) < 0)
 		return seterrno(Eio);
@@ -202,6 +264,7 @@ socket(int d, int t, int)
 	}
 	s->ref = 1;
 	s->family = d;
+	s->type = t;
 	s->ctl = -1;
 	s->data = -1;
 	lock(&tablock);
@@ -222,6 +285,48 @@ disconnect(Sock *s)
 		fprint(s->ctl, "hangup");
 }
 
+static void
+flush(Sock *s)
+{
+	int n;
+
+	if((n = s->nout) == 0)
+		return;
+	s->nout = 0;
+	if(!s->outerr && write(s->data, s->out, n) != n)
+		s->outerr = 1;
+}
+
+/* writes what every socket holds */
+void
+__cxx_netflush(void)
+{
+	Sock *s;
+	int fd;
+
+	if(!__cxx_netbatch)
+		return;
+	for(fd = 0; fd < Nsock; fd++)
+		if((s = socks[fd]) != nil && s->nout > 0)
+			flush(s);
+}
+
+/* a datagram wakes a UDP socket's process, which sees that it is closed */
+static void
+wakedgram(Sock *s)
+{
+	NetConnInfo *ni;
+	Udphdr h;
+
+	if((ni = getnetconninfo(s->dir, -1)) == nil)
+		return;
+	memset(&h, 0, sizeof h);
+	v4tov6(h.raddr, (uchar*)"\177\0\0\1");
+	hnputs(h.rport, atoi(ni->lserv));
+	freenetconninfo(ni);
+	write(s->data, &h, Udphdrsize);
+}
+
 int
 closesocket(int fd)
 {
@@ -230,13 +335,16 @@ closesocket(int fd)
 
 	if((s = getsock(fd)) == nil)
 		return close(fd);
+	flush(s);
 	lock(&tablock);
 	socks[fd] = nil;
 	unlock(&tablock);
 	lock(&s->lk);
 	s->closed = 1;
 	unlock(&s->lk);
-	if(s->ctl >= 0 && !s->listening)
+	if(s->dgram != nil)
+		wakedgram(s);
+	else if(s->ctl >= 0 && !s->listening)
 		disconnect(s);
 	if(s->listening){	/* a call wakes the listener */
 		snprint(port, sizeof port, "%d", s->port);
@@ -257,42 +365,30 @@ dialstr(const Sockaddr *a, char *buf, int n)
 	switch(a->family){
 	case Afinet:
 		a4 = (Sockaddr4*)a;
-		v4tov6(ip, (uchar*)&a4->addr.a);
+		v4tov6(ip, a4->addr);
 		snprint(buf, n, "tcp!%I!%d", ip, nhgets(a4->port));
 		return 0;
 	case Afinet6:
 		a6 = (Sockaddr6*)a;
-		snprint(buf, n, "tcp!%I!%d", a6->addr.a, nhgets(a6->port));
+		snprint(buf, n, "tcp!%I!%d", a6->addr, nhgets(a6->port));
 		return 0;
 	}
 	return -1;
 }
 
-/* "addr!port" to an address of at most n bytes; its length */
+/* ip and port to an address of at most n bytes; its length */
 static uint
-sockaddr(char *s, Sockaddr *a, uint n)
+ipaddr(uchar *ip, int port, Sockaddr *a, uint n)
 {
 	Sockaddr4 *a4;
 	Sockaddr6 *a6;
-	uchar ip[IPaddrlen];
-	char *p;
-	int port;
 
-	port = 0;
-	if((p = strchr(s, '!')) != nil){
-		*p = 0;
-		port = atoi(p+1);
-	}
-	if(parseip(ip, s) == -1)
-		memset(ip, 0, sizeof ip);
-	if(p != nil)
-		*p = '!';
 	if(isv4(ip) && n >= sizeof *a4){
 		a4 = (Sockaddr4*)a;
 		memset(a4, 0, sizeof *a4);
 		a4->family = Afinet;
 		hnputs(a4->port, port);
-		memmove(&a4->addr.a, ip+IPv4off, 4);
+		memmove(a4->addr, ip+IPv4off, 4);
 		return sizeof *a4;
 	}
 	if(n >= sizeof *a6){
@@ -300,10 +396,21 @@ sockaddr(char *s, Sockaddr *a, uint n)
 		memset(a6, 0, sizeof *a6);
 		a6->family = Afinet6;
 		hnputs(a6->port, port);
-		memmove(a6->addr.a, ip, IPaddrlen);
+		memmove(a6->addr, ip, IPaddrlen);
 		return sizeof *a6;
 	}
 	return 0;
+}
+
+/* likewise /net's names of them; nil, or no address, is 0.0.0.0 */
+static uint
+sockaddr(char *sys, char *port, Sockaddr *a, uint n)
+{
+	uchar ip[IPaddrlen];
+
+	if(sys == nil || parseip(ip, sys) == -1 || ipcmp(ip, IPnoaddr) == 0)
+		v4tov6(ip, noaddr);
+	return ipaddr(ip, port != nil ? atoi(port) : 0, a, n);
 }
 
 static void
@@ -386,6 +493,8 @@ connect(int fd, const Sockaddr *a, uint)
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->type != Sockstream)
+		return seterrno(Einval);
 	if(s->dialed)	/* a second call after select: the outcome */
 		return s->data >= 0 ? seterrno(Eisconn) : seterrno(Econnreset);
 	if(s->dialing)
@@ -412,6 +521,68 @@ connect(int fd, const Sockaddr *a, uint)
 	return 0;
 }
 
+static void
+dgramreader(void *v)
+{
+	Sock *s;
+	Dgram *d;
+	Udphdr *h;
+	int n;
+
+	s = v;
+	h = malloc(Udphdrsize + Mtu);
+	while(h != nil && !s->closed){
+		n = read(s->data, h, Udphdrsize + Mtu);
+		if((n -= Udphdrsize) < 0){
+			if(!s->closed)
+				sleep(10);
+			continue;
+		}
+		lock(&s->lk);
+		if(!s->closed && s->ndgram < Ndgram){
+			d = &s->dgram[(s->dgram0 + s->ndgram) % Ndgram];
+			ipmove(d->ip, h->raddr);
+			memmove(d->port, h->rport, sizeof d->port);
+			d->n = n;
+			memmove(d->data, (uchar*)h + Udphdrsize, n);
+			s->ndgram++;
+		}
+		unlock(&s->lk);
+	}
+	free(h);
+	sockput(s);
+}
+
+/* announce s->port, or any port if it is 0, and take what comes there */
+static int
+udpbind(Sock *s)
+{
+	char port[16], data[NETPATHLEN+8];
+	int ctl;
+
+	if(s->dgram != nil)
+		return seterrno(Einval);
+	snprint(port, sizeof port, "%d", s->port);
+	if((ctl = announce(netmkaddr("*", "udp", port), s->dir)) < 0)
+		return seterrno(Eaddrinuse);
+	snprint(data, sizeof data, "%s/data", s->dir);
+	if(fprint(ctl, "headers") < 0 || (s->data = open(data, ORDWR)) < 0){
+		close(ctl);
+		return seterrno(Eio);
+	}
+	s->ctl = ctl;
+	if((s->dgram = malloc(Ndgram * sizeof(Dgram))) == nil)
+		return seterrno(Enomem);
+	lock(&s->lk);
+	s->ref++;
+	unlock(&s->lk);
+	if(__cxx_netproc(dgramreader, s) < 0){
+		sockput(s);
+		return seterrno(Enomem);
+	}
+	return 0;
+}
+
 int
 __cxx_bind(int fd, const Sockaddr *a, uint)
 {
@@ -422,6 +593,8 @@ __cxx_bind(int fd, const Sockaddr *a, uint)
 	if(a->family != Afinet)
 		return seterrno(Eafnosupport);
 	s->port = nhgets((uchar*)((const Sockaddr4*)a)->port);
+	if(s->type == Sockdgram)
+		return udpbind(s);
 	return 0;
 }
 
@@ -468,9 +641,11 @@ __cxx_listen(int fd, int)
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->type != Sockstream)
+		return seterrno(Einval);
 	snprint(port, sizeof port, "%d", s->port);
 	if((s->ctl = announce(netmkaddr("*", "tcp", port), s->dir)) < 0)
-		return seterrno(Eio);
+		return seterrno(Eaddrinuse);
 	lock(&s->lk);
 	s->listening = 1;
 	s->ref++;
@@ -492,6 +667,7 @@ __cxx_accept(int fd, Sockaddr *a, uint *n)
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	__cxx_netflush();
 	for(;;){
 		lock(&s->lk);
 		if(s->ncall > 0)
@@ -515,12 +691,13 @@ __cxx_accept(int fd, Sockaddr *a, uint *n)
 	c->dialed = 1;
 	ni = getnetconninfo(nil, data);
 	if(a != nil && n != nil){
-		if(ni != nil && ni->rsys != nil && ni->rserv != nil){
-			snprint(c->addr, sizeof c->addr, "%s!%s", ni->rsys, ni->rserv);
-			*n = sockaddr(c->addr, a, *n);
-		}else
+		if(ni != nil)
+			*n = sockaddr(ni->rsys, ni->rserv, a, *n);
+		else
 			*n = 0;
 	}
+	if(ni != nil)
+		snprint(c->dir, sizeof c->dir, "%s", ni->dir);
 	freenetconninfo(ni);
 	connected(c, ctl, data);
 	return cfd;
@@ -532,11 +709,83 @@ __cxx_send(int fd, const void *b, long n, int)
 	Sock *s;
 	long r;
 
-	if((s = getsock(fd)) == nil || s->data < 0)
+	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->type != Sockstream || s->data < 0)
+		return seterrno(Enotconn);
+	if(__cxx_netbatch && s->out == nil)
+		s->out = malloc(Nout);
+	if(s->nout + n > Nout)
+		flush(s);
+	if(s->outerr)
+		return seterrno(Epipe);
+	if(__cxx_netbatch && s->out != nil && n <= Nout){
+		memmove(s->out + s->nout, b, n);
+		s->nout += n;
+		return n;
+	}
+	flush(s);
 	if((r = write(s->data, b, n)) < 0)
 		return seterrno(Epipe);
 	return r;
+}
+
+long
+recvfrom(int fd, void *b, long n, int flags, Sockaddr *a, uint *len)
+{
+	Sock *s;
+	Dgram *d;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(s->type == Sockstream)
+		return __cxx_recv(fd, b, n, flags);
+	for(;;){
+		lock(&s->lk);
+		if(s->ndgram > 0)
+			break;
+		unlock(&s->lk);
+		if(s->nonblock)
+			return seterrno(Eagain);
+		sleep(5);
+	}
+	d = &s->dgram[s->dgram0];
+	if(n > d->n)
+		n = d->n;	/* the rest is lost */
+	memmove(b, d->data, n);
+	if(a != nil && len != nil)
+		*len = ipaddr(d->ip, nhgets(d->port), a, *len);
+	s->dgram0 = (s->dgram0 + 1) % Ndgram;
+	s->ndgram--;
+	unlock(&s->lk);
+	return n;
+}
+
+long
+sendto(int fd, const void *b, long n, int flags, const Sockaddr *a, uint)
+{
+	Sock *s;
+	Udphdr *h;
+	long r;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(s->type == Sockstream)
+		return __cxx_send(fd, b, n, flags);
+	if(a == nil || a->family != Afinet)
+		return seterrno(Eafnosupport);
+	if(n > Mtu)
+		return seterrno(Emsgsize);
+	if(s->dgram == nil && udpbind(s) < 0)
+		return -1;
+	if((h = mallocz(Udphdrsize + n, 1)) == nil)
+		return seterrno(Enomem);
+	v4tov6(h->raddr, (uchar*)((const Sockaddr4*)a)->addr);
+	memmove(h->rport, ((const Sockaddr4*)a)->port, sizeof h->rport);
+	memmove((uchar*)h + Udphdrsize, b, n);
+	r = write(s->data, h, Udphdrsize + n);
+	free(h);
+	return r < 0 ? seterrno(Eio) : n;
 }
 
 long
@@ -544,8 +793,13 @@ __cxx_recv(int fd, void *b, long n, int)
 {
 	Sock *s;
 
-	if((s = getsock(fd)) == nil || s->data < 0)
+	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->type != Sockstream)
+		return recvfrom(fd, b, n, 0, nil, nil);
+	if(s->data < 0)
+		return seterrno(Enotconn);
+	__cxx_netflush();
 	for(;;){
 		lock(&s->lk);
 		if(s->nbuf > 0 || s->eof)
@@ -570,7 +824,12 @@ readable(Sock *s)
 	int r;
 
 	lock(&s->lk);
-	r = s->listening ? s->ncall > 0 : s->nbuf > 0 || s->eof;
+	if(s->type == Sockdgram)
+		r = s->ndgram > 0;
+	else if(s->listening)
+		r = s->ncall > 0;
+	else
+		r = s->nbuf > 0 || s->eof;
 	unlock(&s->lk);
 	return r;
 }
@@ -578,33 +837,46 @@ readable(Sock *s)
 static int
 writable(Sock *s)
 {
-	return s->dialed;
+	return s->dialed || s->type == Sockdgram;
 }
 
-/* the sets are of 64 bits; us is the longest to wait, -1 for no limit */
+/* the sets are of Nsock bits; us is the longest to wait, -1 for no limit */
 int
 __cxx_select(int nfd, uvlong *r, uvlong *w, uvlong *e, vlong us)
 {
-	uvlong ro, wo, bit;
+	uvlong ro[Nsock/64], wo[Nsock/64], rd, wr, bit;
 	Sock *s;
 	vlong end;
-	int fd, k;
+	int fd, i, k;
 
+	__cxx_netflush();
+	if(nfd > Nsock)
+		nfd = Nsock;
 	end = nsec() + us*1000;
 	for(;;){
-		ro = 0;
-		wo = 0;
+		memset(ro, 0, sizeof ro);
+		memset(wo, 0, sizeof wo);
 		k = 0;
-		for(fd = 0; fd < nfd && fd < Nsock; fd++){
-			if((s = getsock(fd)) == nil)
+		for(fd = 0; fd < nfd; fd++){
+			i = fd/64;
+			bit = 1ULL<<fd%64;
+			rd = r != nil ? r[i] & bit : 0;
+			wr = w != nil ? w[i] & bit : 0;
+			if((rd | wr) == 0)
 				continue;
-			bit = 1ULL<<fd;
-			if(r != nil && (*r & bit) != 0 && readable(s)){
-				ro |= bit;
+			if((s = getsock(fd)) == nil){
+				if(fd == 0 && rd && __cxx_stdinready != nil && __cxx_stdinready()){
+					ro[i] |= bit;
+					k++;
+				}
+				continue;
+			}
+			if(rd && readable(s)){
+				ro[i] |= bit;
 				k++;
 			}
-			if(w != nil && (*w & bit) != 0 && writable(s)){
-				wo |= bit;
+			if(wr && writable(s)){
+				wo[i] |= bit;
 				k++;
 			}
 		}
@@ -613,11 +885,11 @@ __cxx_select(int nfd, uvlong *r, uvlong *w, uvlong *e, vlong us)
 		sleep(5);
 	}
 	if(r != nil)
-		*r = ro;
+		memmove(r, ro, sizeof ro);
 	if(w != nil)
-		*w = wo;
+		memmove(w, wo, sizeof wo);
 	if(e != nil)
-		*e = 0;
+		memset(e, 0, sizeof ro);
 	return k;
 }
 
@@ -674,6 +946,60 @@ setsockopt(int, int, int, const void*, uint)
 	return 0;
 }
 
+/* SO_ERROR tells how a connect that did not wait ended; others are 0 */
+int
+getsockopt(int fd, int level, int opt, int *v, uint *n)
+{
+	Sock *s;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(v == nil || n == nil || *n < sizeof *v)
+		return seterrno(Einval);
+	*v = 0;
+	*n = sizeof *v;
+	if(level == Solsocket && opt == Soerror && s->dialed && s->data < 0)
+		*v = Econnrefused;
+	return 0;
+}
+
+static int
+sockname(int fd, Sockaddr *a, uint *n, int remote)
+{
+	NetConnInfo *ni;
+	Sock *s;
+	char port[16];
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(remote && s->data < 0)
+		return seterrno(Enotconn);
+	ni = nil;
+	if(s->ctl >= 0)
+		ni = getnetconninfo(s->dir, -1);
+	if(ni == nil){
+		snprint(port, sizeof port, "%d", s->port);
+		*n = sockaddr(nil, port, a, *n);
+	}else if(remote)
+		*n = sockaddr(ni->rsys, ni->rserv, a, *n);
+	else
+		*n = sockaddr(ni->lsys, ni->lserv, a, *n);
+	freenetconninfo(ni);
+	return 0;
+}
+
+int
+getsockname(int fd, Sockaddr *a, uint *n)
+{
+	return sockname(fd, a, n, 0);
+}
+
+int
+getpeername(int fd, Sockaddr *a, uint *n)
+{
+	return sockname(fd, a, n, 1);
+}
+
 int
 shutdown(int fd, int)
 {
@@ -681,26 +1007,70 @@ shutdown(int fd, int)
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
-	if(s->ctl >= 0 && !s->listening)
+	flush(s);
+	if(s->ctl >= 0 && !s->listening && s->type == Sockstream)
 		disconnect(s);
 	return 0;
 }
 
-/* names through cs: "tcp!host!port" gives "/net/tcp/clone addr!port" lines */
+static Addrinfo*
+newinfo(char *sys, char *port, int type)
+{
+	Addrinfo *ai;
+
+	if((ai = mallocz(sizeof *ai + sizeof(Sockaddr6), 1)) == nil)
+		return nil;
+	ai->addr = (Sockaddr*)(ai+1);
+	ai->addrlen = sockaddr(sys, port, ai->addr, sizeof(Sockaddr6));
+	ai->family = ai->addr->family;
+	ai->socktype = type;
+	ai->protocol = type == Sockdgram ? Protocoludp : Protocoltcp;
+	return ai;
+}
+
+/*
+ * An address needs no asking; names go through cs: "tcp!host!port"
+ * gives "/net/tcp/clone addr!port" lines.
+ */
 int
-getaddrinfo(const char *h, const char *serv, const Addrinfo*, Addrinfo **res)
+getaddrinfo(const char *h, const char *serv, const Addrinfo *hints, Addrinfo **res)
 {
 	Addrinfo *ai, **l;
-	char q[256], line[256], *p;
-	int fd, n;
+	uchar ip[IPaddrlen];
+	char q[256], line[256], *p, *port, *e;
+	int fd, n, type, family, flags;
 
 	*res = nil;
-	snprint(q, sizeof q, "tcp!%s!%s", h != nil ? h : "127.0.0.1", serv != nil ? serv : "0");
+	type = Sockstream;
+	family = Afunspec;
+	flags = 0;
+	if(hints != nil){
+		if(hints->socktype != 0)
+			type = hints->socktype;
+		family = hints->family;
+		flags = hints->flags;
+	}
+	if(family != Afunspec && family != Afinet && family != Afinet6)
+		return Eaifamily;
+	if(serv == nil || *serv == 0)
+		serv = "0";
+	strtoul((char*)serv, &e, 10);
+	if(h == nil || *h == 0)
+		h = flags & Aipassive ? "0.0.0.0" : "127.0.0.1";
+	if(*e == 0 && parseip(ip, (char*)h) != -1){
+		if(family != Afunspec && family != (isv4(ip) ? Afinet : Afinet6))
+			return Eainoname;
+		*res = newinfo((char*)h, (char*)serv, type);
+		return *res != nil ? 0 : Eaimemory;
+	}
+	if(flags & Ainumerichost)
+		return Eainoname;
+	snprint(q, sizeof q, "%s!%s!%s", type == Sockdgram ? "udp" : "tcp", h, serv);
 	if((fd = open("/net/cs", ORDWR)) < 0)
 		return Eaifail;
 	if(write(fd, q, strlen(q)) < 0){
 		close(fd);
-		return Eaifail;
+		return Eainoname;
 	}
 	seek(fd, 0, 0);
 	l = res;
@@ -708,18 +1078,49 @@ getaddrinfo(const char *h, const char *serv, const Addrinfo*, Addrinfo **res)
 		line[n] = 0;
 		if((p = strchr(line, ' ')) == nil)
 			continue;
-		ai = mallocz(sizeof *ai + sizeof(Sockaddr6), 1);
-		if(ai == nil)
+		if((port = strchr(++p, '!')) == nil)
+			continue;
+		*port++ = 0;
+		if((ai = newinfo(p, port, type)) == nil)
 			break;
-		ai->addr = (Sockaddr*)(ai+1);
-		ai->addrlen = sockaddr(p+1, ai->addr, sizeof(Sockaddr6));
-		ai->family = ai->addr->family;
-		ai->socktype = Sockstream;
+		if(family != Afunspec && family != ai->family){
+			free(ai);
+			continue;
+		}
 		*l = ai;
 		l = &ai->next;
 	}
 	close(fd);
-	return *res != nil ? 0 : Eaifail;
+	return *res != nil ? 0 : Eainoname;
+}
+
+/* the numbers, never names */
+int
+getnameinfo(const Sockaddr *a, uint, char *h, uint hn, char *serv, uint sn, int)
+{
+	uchar ip[IPaddrlen], *port;
+
+	if(!fmtdone){
+		fmtinstall('I', eipfmt);
+		fmtdone = 1;
+	}
+	switch(a->family){
+	case Afinet:
+		v4tov6(ip, (uchar*)((const Sockaddr4*)a)->addr);
+		port = (uchar*)((const Sockaddr4*)a)->port;
+		break;
+	case Afinet6:
+		ipmove(ip, (uchar*)((const Sockaddr6*)a)->addr);
+		port = (uchar*)((const Sockaddr6*)a)->port;
+		break;
+	default:
+		return Eaifamily;
+	}
+	if(h != nil && hn > 0)
+		snprint(h, hn, "%I", ip);
+	if(serv != nil && sn > 0)
+		snprint(serv, sn, "%d", nhgets(port));
+	return 0;
 }
 
 void
@@ -734,9 +1135,136 @@ freeaddrinfo(Addrinfo *a)
 }
 
 const char*
-gai_strerror(int)
+gai_strerror(int e)
 {
+	switch(e){
+	case Eainoname:
+		return "no such name";
+	case Eaifamily:
+		return "address family not supported";
+	case Eaimemory:
+		return "no memory";
+	}
 	return "cannot translate the address (cs)";
+}
+
+static uchar v6loopback[IPaddrlen] = { [15] 1 };
+
+/* an entry an address of /net/ipifc's */
+int
+getifaddrs(Ifaddrs **p)
+{
+	Ipifc *all, *ifc;
+	Iplifc *l, *next;
+	Ifaddrs *f;
+	uchar ip[IPaddrlen];
+	int i, v4;
+
+	*p = nil;
+	all = readipifc(nil, nil, -1);
+	for(ifc = all; ifc != nil; ifc = ifc->next)
+		for(l = ifc->lifc; l != nil; l = l->next){
+			f = mallocz(sizeof *f, 1);
+			if(f == nil)
+				break;
+			strecpy(f->dev, f->dev+sizeof f->dev, ifc->dev);
+			f->name = f->dev;
+			v4 = isv4(l->ip);
+			f->flags = Iffup;
+			f->addr = &f->a[0].a;
+			ipaddr(l->ip, 0, f->addr, sizeof f->a[0]);
+			ipmove(ip, l->mask);
+			if(v4)
+				memmove(ip, v4prefix, IPv4off);
+			f->mask = &f->a[1].a;
+			ipaddr(ip, 0, f->mask, sizeof f->a[1]);
+			if(v4 && l->ip[IPv4off] == 127 || ipcmp(l->ip, v6loopback) == 0)
+				f->flags |= Iffloopback;
+			else if(v4){
+				for(i = 0; i < IPaddrlen; i++)
+					ip[i] = l->ip[i] | ~l->mask[i];
+				f->flags |= Iffbroadcast;
+				f->broad = &f->a[2].a;
+				ipaddr(ip, 0, f->broad, sizeof f->a[2]);
+			}
+			f->next = *p;
+			*p = f;
+		}
+	for(; all != nil; all = ifc){
+		ifc = all->next;
+		for(l = all->lifc; l != nil; l = next){
+			next = l->next;
+			free(l);
+		}
+		free(all);
+	}
+	return 0;
+}
+
+void
+freeifaddrs(Ifaddrs *f)
+{
+	Ifaddrs *next;
+
+	for(; f != nil; f = next){
+		next = f->next;
+		free(f);
+	}
+}
+
+/* arpa/inet.h: IPv4 is four numbers */
+int
+inet_pton(int family, const char *s, void *a)
+{
+	uchar ip[IPaddrlen];
+	char *p;
+	int n;
+
+	if(family != Afinet && family != Afinet6)
+		return seterrno(Eafnosupport);
+	/* parseip takes 127.1 too */
+	n = 0;
+	for(p = (char*)s; (p = strchr(p, '.')) != nil; p++)
+		n++;
+	if((strchr((char*)s, ':') == nil) != (family == Afinet) || family == Afinet && n != 3
+	|| parseip(ip, (char*)s) == -1)
+		return 0;
+	if(family == Afinet)
+		memmove(a, ip+IPv4off, IPv4addrlen);
+	else
+		ipmove(a, ip);
+	return 1;
+}
+
+u32int
+inet_addr(const char *s)
+{
+	u32int a;
+
+	if(inet_pton(Afinet, s, &a) != 1)
+		return ~0;
+	return a;
+}
+
+const char*
+inet_ntop(int family, const void *a, char *s, uint n)
+{
+	const uchar *p;
+
+	p = a;
+	if(family == Afinet)
+		snprint(s, n, "%d.%d.%d.%d", p[0], p[1], p[2], p[3]);
+	else if(family == Afinet6){
+		if(!fmtdone){
+			fmtinstall('I', eipfmt);
+			fmtdone = 1;
+		}
+		snprint(s, n, "%I", p);
+	}else{
+		seterrno(Eafnosupport);
+		return nil;
+	}
+	return s;
 }
 
 u32int

@@ -419,6 +419,21 @@ pthread_gettid_np(Thread *t)
 	return t == &mainthread && t->pid == 0 ? getpid() : t->pid;
 }
 
+/* ps -a shows the name after the program's */
+int
+pthread_setname_np(Thread *t, char *name)
+{
+	char buf[32];
+	int fd;
+
+	snprint(buf, sizeof buf, "/proc/%d/args", pthread_gettid_np(t));
+	if((fd = open(buf, OWRITE|OCEXEC)) < 0)
+		return Einval;
+	write(fd, name, strlen(name)+1);
+	close(fd);
+	return 0;
+}
+
 int
 pthread_key_create(uint *key, void (*dtor)(void*))
 {

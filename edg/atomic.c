@@ -1,36 +1,86 @@
 /*
- * The atomic operations that EDG's C calls for the GCC and clang
- * builtins, as libatomic has them: __atomic_*_N on 1, 2, 4 or 8
- * bytes, the generic ones on objects of any size (their size first),
- * and the fences.  The Plan 9 compilers have none: each
- * operation is done under one lock, whose taking and letting go are
- * full barriers on the processors Plan 9 runs on.  The memory orders
- * are therefore all seq_cst.  The functions for each size are made by
- * macros that paste names (##), which need cpp: compile with -p.
+ * The atomic operations that EDG's and llvm-cbe's C calls for the GCC
+ * and clang builtins, as libatomic has them: __atomic_*_N on 1, 2, 4 or
+ * 8 bytes, the generic ones on objects of any size (their size first),
+ * and the fences.
+ *
+ * All are made of the system's compare and swap (cas9front.c,
+ * cas9legacy.c), which is a full barrier, so the memory orders are
+ * all seq_cst.  A byte or two are changed by a compare and swap of the
+ * word they are in.  The generic ones are under a lock: the compilers
+ * call them only for objects that no _N fits.  The functions for each
+ * size are made by macros that paste names (##), which need cpp: compile
+ * with -p.
  */
 #include <u.h>
 #include <libc.h>
 
+extern int	__cxx_cas32(u32int*, u32int, u32int);
+extern int	__cxx_cas64(u64int*, u64int, u64int);
+extern u32int	__cxx_get32(u32int*);
+extern u64int	__cxx_get64(u64int*);
+
 static Lock	atomlk;
+static u32int	fence;
+
+#define	get_4	__cxx_get32
+#define	get_8	__cxx_get64
+#define	cas_4	__cxx_cas32
+#define	cas_8	__cxx_cas64
+
+/* the word that p is in, and how far up it p's bytes are */
+#define	WORD(p)	((u32int*)((uintptr)(p) & ~(uintptr)3))
+#define	SHIFT(p)	(((uintptr)(p) & 3)*8)
+
+static uchar
+get_1(uchar *p)
+{
+	return get_4(WORD(p)) >> SHIFT(p);
+}
+
+static ushort
+get_2(ushort *p)
+{
+	return get_4(WORD(p)) >> SHIFT(p);
+}
+
+/* o to n, in the bytes of *w that mask covers */
+static int
+casin(u32int *w, u32int mask, u32int o, u32int n)
+{
+	u32int v;
+
+	do{
+		v = get_4(w);
+		if((v & mask) != o)
+			return 0;
+	}while(!cas_4(w, v, v & ~mask | n));
+	return 1;
+}
+
+static int
+cas_1(uchar *p, uchar o, uchar n)
+{
+	int s;
+
+	s = SHIFT(p);
+	return casin(WORD(p), (u32int)0xFF<<s, (u32int)o<<s, (u32int)n<<s);
+}
+
+static int
+cas_2(ushort *p, ushort o, ushort n)
+{
+	int s;
+
+	s = SHIFT(p);
+	return casin(WORD(p), (u32int)0xFFFF<<s, (u32int)o<<s, (u32int)n<<s);
+}
 
 #define	ATOMIC(N, T) \
 T \
 __atomic_load_##N(void *p, int) \
 { \
-	T v; \
-\
-	lock(&atomlk); \
-	v = *(T*)p; \
-	unlock(&atomlk); \
-	return v; \
-} \
-\
-void \
-__atomic_store_##N(void *p, T v, int) \
-{ \
-	lock(&atomlk); \
-	*(T*)p = v; \
-	unlock(&atomlk); \
+	return get_##N(p); \
 } \
 \
 T \
@@ -38,26 +88,31 @@ __atomic_exchange_##N(void *p, T v, int) \
 { \
 	T o; \
 \
-	lock(&atomlk); \
-	o = *(T*)p; \
-	*(T*)p = v; \
-	unlock(&atomlk); \
+	do \
+		o = get_##N(p); \
+	while(!cas_##N(p, o, v)); \
 	return o; \
+} \
+\
+void \
+__atomic_store_##N(void *p, T v, int) \
+{ \
+	__atomic_exchange_##N(p, v, 0); \
 } \
 \
 int \
 __atomic_compare_exchange_##N(void *p, void *e, T v, int, int) \
 { \
-	int r; \
+	T o; \
 \
-	lock(&atomlk); \
-	r = *(T*)p == *(T*)e; \
-	if(r) \
-		*(T*)p = v; \
-	else \
-		*(T*)e = *(T*)p; \
-	unlock(&atomlk); \
-	return r; \
+	while(!cas_##N(p, *(T*)e, v)){ \
+		o = get_##N(p); \
+		if(o != *(T*)e){ \
+			*(T*)e = o; \
+			return 0; \
+		} \
+	} \
+	return 1; \
 } \
 \
 OP(N, T, add, o + v) \
@@ -74,10 +129,9 @@ __atomic_fetch_##op##_##N(void *p, T v, int) \
 { \
 	T o; \
 \
-	lock(&atomlk); \
-	o = *(T*)p; \
-	*(T*)p = e; \
-	unlock(&atomlk); \
+	do \
+		o = get_##N(p); \
+	while(!cas_##N(p, o, e)); \
 	return o; \
 } \
 \
@@ -86,11 +140,10 @@ __atomic_##op##_fetch_##N(void *p, T v, int) \
 { \
 	T o, n; \
 \
-	lock(&atomlk); \
-	o = *(T*)p; \
-	n = e; \
-	*(T*)p = n; \
-	unlock(&atomlk); \
+	do{ \
+		o = get_##N(p); \
+		n = e; \
+	}while(!cas_##N(p, o, n)); \
 	return n; \
 }
 
@@ -150,8 +203,7 @@ __atomic_compare_exchange(usize n, void *p, void *e, void *d, int, int)
 void
 __atomic_thread_fence(int)
 {
-	lock(&atomlk);
-	unlock(&atomlk);
+	cas_4(&fence, 0, 0);
 }
 
 void

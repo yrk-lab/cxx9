@@ -20,8 +20,10 @@
  * When the program exits, the other processes are killed
  * (__cxx_killkin): first thing in exit and _Exit (exit.c,
  * stdlib.c), before the static destructors, which could wait for a
- * thread or crash under one still running; and as an atexit function
- * of main's, for a program that calls exits.
+ * thread or crash under one still running; as an atexit function of
+ * main's, for a program that calls exits; and when a note ends one of
+ * them (signal.c).  A child that a process forked, to exec something,
+ * has a copy of the list and is not in it: it kills nobody.
  *
  * onstack lays out launcher's frame as the Plan 9 compilers pass
  * arguments.  Above j[JMPBUFSP] is a word for the return pc, on amd64 two,
@@ -81,13 +83,19 @@ static Lock	pidlk;
 void
 __cxx_killkin(void)
 {
-	int i, me;
+	int i, me, ours;
 
 	if(_cxxlt != nil)
 		_cxxlt->killkin();
 	if(mainpid == 0)
 		return;
+	/* without the lock: a forked child's copy may be held for ever */
 	me = getpid();
+	ours = me == mainpid;
+	for(i = 0; i < Nprocs && !ours; i++)
+		ours = pids[i] == me;
+	if(!ours)
+		return;
 	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
 		if(pids[i] != 0 && pids[i] != me){
@@ -187,6 +195,7 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 	forkreq = (Fork**)privalloc();
 	*__cxx_tls = self;
 	*forkreq = nil;
+	__cxx_noteinit();
 	if(setjmp(forkpoint)){
 		r = *forkreq;
 		/* not into l, which is the forker's own */

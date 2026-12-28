@@ -2,7 +2,8 @@
 # headers, as the C cpfe makes is, and linked with the sources in
 # files.mk.  stub.c stands for EDG's runtime, which edg9 builds.
 CFLAGS=-FVw
-GLUE=${CXXRT:%=rt.%.$O} rt.tm$SYS.$O edg.libthread.$O edg.state.$O
+GLUE=${CXXRT:%=rt.%.$O} rt.tm$SYS.$O edg.cas$SYS.$O edg.libthread.$O edg.state.$O
+TESTS=$TESTS atomic
 PROGS=${TESTS:%=$O.%} ${TESTS:%=lt.$O.%}
 
 rt.%.$O: ../rt/%.c
@@ -11,7 +12,10 @@ rt.%.$O: ../rt/%.c
 edg.%.$O: ../edg/%.c
 	$CC $CFLAGS -I../rt -o $target $prereq
 
-libcxx9.a$O: $GLUE
+edg.atomic.$O: ../edg/atomic.c
+	$CC $CFLAGS -p -o $target $prereq
+
+libcxx9.a$O: $GLUE edg.atomic.$O
 	ar vu $target $prereq
 
 %.$O: %.c

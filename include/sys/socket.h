@@ -1,5 +1,5 @@
 /*
- * POSIX sys/socket.h: TCP over /net (rt/net.c).  Other headers of this
+ * POSIX sys/socket.h: TCP and UDP over /net (rt/net.c).  Other headers of this
  * directory that belong with it: netinet/in.h, arpa/inet.h, netdb.h,
  * sys/select.h and sys/ioctl.h.  They ask for no other header here, so
  * a C program with another C library (npe) can use them too.
@@ -22,6 +22,10 @@ typedef unsigned short	sa_family_t;
 #define SOCK_DGRAM	2
 #define SOL_SOCKET	1
 #define SO_REUSEADDR	2
+#define SO_ERROR	4
+#define SO_BROADCAST	6
+#define SO_LINGER	13
+#define SO_REUSEPORT	15
 #define MSG_NOSIGNAL	0x4000
 #define SHUT_RD	0
 #define SHUT_WR	1
@@ -51,6 +55,11 @@ int	socket(int, int, int);
 int	connect(int, const struct sockaddr*, socklen_t);
 int	shutdown(int, int);
 int	setsockopt(int, int, int, const void*, socklen_t);
+int	getsockopt(int, int, int, void*, socklen_t*);
+int	getsockname(int, struct sockaddr*, socklen_t*);
+int	getpeername(int, struct sockaddr*, socklen_t*);
+long	sendto(int, const void*, long, int, const struct sockaddr*, socklen_t);
+long	recvfrom(int, void*, long, int, struct sockaddr*, socklen_t*);
 int	closesocket(int);
 int	fcntl(int, int, ...);
 int	__cxx_bind(int, const struct sockaddr*, socklen_t);

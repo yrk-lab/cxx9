@@ -1,4 +1,4 @@
-/* ISO C signal.h: Plan 9 has notes; only the names exist here */
+/* ISO C signal.h: some notes are signals (rt/signal.c) */
 #ifndef __CXX_SIGNAL_H
 #define __CXX_SIGNAL_H
 
@@ -26,7 +26,7 @@ void	(*signal(int, void(*)(int)))(int);
 int	raise(int);
 
 /* POSIX, as glibc lays it out on x86-64; a mask blocks nothing here
-   (rt/signal.c: sigaction sets the handler, as signal does) */
+   (sigaction sets the handler, as signal does) */
 typedef struct {
 	unsigned long long	__val[16];
 } sigset_t;

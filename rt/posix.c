@@ -5,7 +5,7 @@
  * create and remove.  Errors set errno from the error string.  Plan 9 has no
  * symbolic or hard links, owners are names and file servers do not
  * tell their size: lstat is stat, link and symlink fail, st_uid and
- * st_gid are 0, statvfs fails.  The native libc has open, stat,
+ * st_gid are 0, statvfs says that there is room.  The native libc has open, stat,
  * fstat and chdir with other types, and remove, and rt/stdio.c
  * rename, without errno: those here are __cxx_open etc., which the
  * headers name.
@@ -97,6 +97,23 @@ struct Stat
 	uint	st_uid;
 	uint	st_gid;
 	long	st_blksize;
+};
+
+/* include/sys/statvfs.h */
+typedef struct Statvfs Statvfs;
+struct Statvfs
+{
+	ulong	bsize;
+	ulong	frsize;
+	uvlong	blocks;
+	uvlong	bfree;
+	uvlong	bavail;
+	uvlong	files;
+	uvlong	ffree;
+	uvlong	favail;
+	ulong	fsid;
+	ulong	flag;
+	ulong	namemax;
 };
 
 /* include/dirent.h */
@@ -773,10 +790,30 @@ sendfile(int out, int in, vlong *off, usize n)
 	return tot;
 }
 
+/* a program that asks does so to see if there is room: 2 GB of 4 */
 int
-statvfs(char*, void*)
+statvfs(char *name, Statvfs *s)
 {
-	return seterr(ENOSYS);
+	Dir *d;
+
+	if(nopath(name))
+		return -1;
+	if((d = dirstat(name)) == nil){
+		seterrno();
+		return -1;
+	}
+	free(d);
+	memset(s, 0, sizeof *s);
+	s->bsize = 4096;
+	s->frsize = 4096;
+	s->blocks = 1024*1024;
+	s->bfree = 512*1024;
+	s->bavail = 512*1024;
+	s->files = 1000000;
+	s->ffree = 500000;
+	s->favail = 500000;
+	s->namemax = Namemax-1;
+	return 0;
 }
 
 int
