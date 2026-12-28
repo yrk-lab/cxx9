@@ -1,6 +1,6 @@
 /*
  * BSD sockets (include/sys/socket.h and its like) over Plan 9's /net:
- * TCP and UDP.  A socket's number is an fd open on /dev/null, so it is
+ * TCP and UDP; and Unix socket pairs over pipes (socketpair).  A socket's number is an fd open on /dev/null, so it is
  * small and unique; the conversation's own fds stay inside.  A process
  * per connected socket reads into a buffer, one per listening socket
  * takes calls, one per UDP socket takes datagrams, and one dials when a
@@ -16,8 +16,14 @@
  * or calls __cxx_netflush, as it must before it sleeps (rt/time.c's
  * __cxx_presleep).
  *
- * It uses libc and libip, and besides them only __errno and
- * __cxx_netproc (netproc.c).
+ * A socket pair is a pipe, whose writes keep their bounds: each
+ * sendmsg is one write, a message, and the reader keeps them apart.
+ * The fds a message passes (SCM_RIGHTS) go through /srv, posted by the
+ * sender and removed by the receiver, but for shared memory's
+ * (rt/shm.c), which go as the offset of their block.
+ *
+ * It uses libc and libip, and besides them only __errno,
+ * __cxx_netproc (netproc.c) and shm.c.
  */
 #include <u.h>
 #include <libc.h>
@@ -34,12 +40,24 @@ enum
 
 	/* include/sys/socket.h, netdb.h, sys/ioctl.h */
 	Afunspec	= 0,
+	Afunix		= 1,
 	Afinet		= 2,
 	Afinet6		= 10,
 	Sockstream	= 1,
 	Fgetfd		= 1,
 	Fsetfd		= 2,
 	Sockdgram	= 2,
+	Sockseqpacket	= 5,
+	Socktype	= 0xf,		/* the rest are flags */
+	Socknonblock	= 04000,
+	Scmrights	= 1,
+	Msgctrunc	= 0x8,
+	Msgtrunc	= 0x20,
+	Msgdontwait	= 0x40,
+	Fdupfd		= 0,
+	Fdupfdcloexec	= 1030,
+	Nmsg		= 32*1024,	/* a pipe's longest whole write */
+	Nsrvname	= 31,
 	Protocoltcp	= 6,
 	Protocoludp	= 17,
 	Solsocket	= 1,
@@ -70,6 +88,7 @@ enum
 	Ebadf		= 9,
 	Eagain		= 11,
 	Enomem		= 12,
+	Emfile		= 24,
 	Ebusy		= 16,
 	Einval		= 22,
 	Epipe		= 32,
@@ -143,6 +162,42 @@ struct Ifaddrs
 	char	dev[64];
 };
 
+/* include/sys/socket.h, sys/uio.h */
+typedef struct Iovec Iovec;
+struct Iovec
+{
+	void	*base;
+	usize	len;
+};
+
+typedef struct Msghdr Msghdr;
+struct Msghdr
+{
+	void	*name;
+	uint	namelen;
+	Iovec	*iov;
+	usize	iovlen;
+	void	*control;
+	usize	controllen;
+	int	flags;
+};
+
+typedef struct Cmsghdr Cmsghdr;
+struct Cmsghdr
+{
+	usize	len;
+	int	level;
+	int	type;
+};
+
+/* an fd in a message: 's', shared memory; 'u', a socket pair's end; 'f' */
+typedef struct Rec Rec;
+struct Rec
+{
+	char	kind;
+	char	name[Nsrvname];	/* in /srv, or the block's offset */
+};
+
 typedef struct Dgram Dgram;
 struct Dgram
 {
@@ -158,6 +213,8 @@ struct Sock
 	Lock	lk;
 	int ref;	/* the socket and each running process */
 	int closed;
+	int nfd;	/* fds naming it */
+	int unix;	/* a pipe: messages, each after its length */
 	int family;
 	int type;
 	int nonblock;
@@ -198,6 +255,15 @@ extern int	*__errno(void);
 extern long	__cxx_recv(int, void*, long, int);
 extern long	recvfrom(int, void*, long, int, Sockaddr*, uint*);
 extern int	__cxx_netproc(void (*)(void*), void*);
+extern int	__cxx_isshm(int);
+extern uvlong	__cxx_shmsend(int);
+extern int	__cxx_shmrecv(uvlong);
+extern int	__cxx_shmclose(int);
+extern int	__cxx_shmdup(int, int);
+extern int	shm_open(const char*, int, uint);
+int	closesocket(int);
+long	sendmsg(int, const Msghdr*, int);
+long	recvmsg(int, Msghdr*, int);
 
 const uchar	in6addr_any[16];
 int	__cxx_netbatch;
@@ -209,7 +275,7 @@ static Lock tablock;
 static int fmtdone;
 
 static Sock*
-getsock(int fd)
+findsock(int fd)
 {
 	Sock *s;
 
@@ -219,6 +285,59 @@ getsock(int fd)
 	s = socks[fd];
 	unlock(&tablock);
 	return s;
+}
+
+/*
+ * a socket pair's end: fd is the pipe's, so that a program started
+ * with it has it, and the Sock reads and writes a dup of it
+ */
+static Sock*
+pipesock(int fd)
+{
+	Sock *s;
+	int d;
+
+	if(fd < 0 || fd >= Nsock || (d = dup(fd, -1)) < 0)
+		return nil;
+	if((s = mallocz(sizeof *s, 1)) == nil){
+		close(d);
+		return nil;
+	}
+	s->ref = 1;
+	s->nfd = 1;
+	s->family = Afunix;
+	s->type = Sockseqpacket;
+	s->unix = 1;
+	s->ctl = -1;
+	s->data = d;
+	s->dialed = 1;
+	lock(&tablock);
+	if(socks[fd] == nil){
+		socks[fd] = s;
+		unlock(&tablock);
+		return s;
+	}
+	unlock(&tablock);	/* another thread was first */
+	close(d);
+	free(s);
+	return findsock(fd);
+}
+
+/*
+ * fd's socket.  A pipe is a socket pair's end that came from the
+ * program that started this one, whose own Sock went with its exec.
+ */
+static Sock*
+getsock(int fd)
+{
+	Sock *s;
+	char path[32];
+
+	if((s = findsock(fd)) != nil || fd < 0 || fd >= Nsock)
+		return s;
+	if(fd2path(fd, path, sizeof path) < 0 || strncmp(path, "#|/data", 7) != 0)
+		return nil;
+	return pipesock(fd);
 }
 
 static int
@@ -253,19 +372,13 @@ sockput(Sock *s)
 	free(s);
 }
 
-int
-socket(int d, int t, int)
+/* a socket's fd, and its Sock */
+static int
+newsock(int d, int t)
 {
 	Sock *s;
 	int fd;
 
-	if(!fmtdone){
-		fmtinstall('I', eipfmt);
-		fmtdone = 1;
-	}
-	/* tcp!*!port takes IPv6 too */
-	if(d != Afinet || t != Sockstream && t != Sockdgram)
-		return seterrno(Eafnosupport);
 	if((fd = open("/dev/null", OREAD)) < 0)
 		return seterrno(Eio);
 	if(fd >= Nsock){
@@ -278,14 +391,60 @@ socket(int d, int t, int)
 		return seterrno(Enomem);
 	}
 	s->ref = 1;
+	s->nfd = 1;
 	s->family = d;
-	s->type = t;
+	s->type = t & Socktype;
+	s->nonblock = (t & Socknonblock) != 0;
 	s->ctl = -1;
 	s->data = -1;
 	lock(&tablock);
 	socks[fd] = s;
 	unlock(&tablock);
 	return fd;
+}
+
+int
+socket(int d, int t, int)
+{
+	if(!fmtdone){
+		fmtinstall('I', eipfmt);
+		fmtdone = 1;
+	}
+	/* tcp!*!port takes IPv6 too */
+	if(d != Afinet || (t & Socktype) != Sockstream && (t & Socktype) != Sockdgram)
+		return seterrno(Eafnosupport);
+	return newsock(d, t);
+}
+
+/* a pipe end as a connected socket pair's end */
+static int
+unixsock(int, int fd)
+{
+	if(pipesock(fd) == nil){
+		close(fd);
+		return seterrno(Emfile);
+	}
+	return fd;
+}
+
+int
+socketpair(int d, int t, int, int *sv)
+{
+	int p[2];
+
+	if(d != Afunix || (t & Socktype) != Sockstream && (t & Socktype) != Sockseqpacket)
+		return seterrno(Eafnosupport);
+	if(pipe(p) < 0)
+		return seterrno(Emfile);
+	if((sv[0] = unixsock(t, p[0])) < 0){
+		close(p[1]);
+		return -1;
+	}
+	if((sv[1] = unixsock(t, p[1])) < 0){
+		closesocket(sv[0]);
+		return -1;
+	}
+	return 0;
 }
 
 /*
@@ -348,14 +507,25 @@ closesocket(int fd)
 	Sock *s;
 	char port[16];
 
-	if((s = getsock(fd)) == nil)
+	if(__cxx_isshm(fd))
+		return __cxx_shmclose(fd);
+	if((s = findsock(fd)) == nil)
 		return close(fd);
-	flush(s);
 	lock(&tablock);
 	socks[fd] = nil;
 	unlock(&tablock);
 	lock(&s->lk);
+	if(--s->nfd > 0){	/* a dup still has it */
+		unlock(&s->lk);
+		sockput(s);
+		return close(fd);
+	}
+	unlock(&s->lk);
+	flush(s);
+	lock(&s->lk);
 	s->closed = 1;
+	if(s->unix && s->reading && s->readerpid > 0)	/* the pipe ends with the reader's read */
+		postnote(PNPROC, s->readerpid, "cxx9: stop reading");
 	unlock(&s->lk);
 	if(s->dgram != nil)
 		wakedgram(s);
@@ -433,10 +603,11 @@ reader(void *v)
 {
 	Sock *s;
 	uchar *b;
-	int n;
+	int n, m, k;
 
 	s = v;
-	b = malloc(Nread);
+	m = s->unix ? Nmsg : Nread;
+	b = malloc(m);
 	lock(&s->lk);
 	s->readerpid = getpid();
 	unlock(&s->lk);
@@ -447,7 +618,7 @@ reader(void *v)
 			break;
 		}
 		unlock(&s->lk);
-		n = b == nil ? -1 : read(s->data, b, Nread);
+		n = b == nil ? -1 : read(s->data, b, m);
 		lock(&s->lk);
 		if(n < 0 && s->pushing){
 			unlock(&s->lk);
@@ -458,8 +629,9 @@ reader(void *v)
 			unlock(&s->lk);
 			break;
 		}
-		if(s->nbuf + n > s->abuf){
-			s->abuf = s->nbuf + n + Nread;
+		k = s->unix ? 4 : 0;	/* a message's length */
+		if(s->nbuf + k + n > s->abuf){
+			s->abuf = s->nbuf + k + n + Nread;
 			s->buf = realloc(s->buf, s->abuf);
 			if(s->buf == nil){
 				s->eof = 1;
@@ -467,8 +639,10 @@ reader(void *v)
 				break;
 			}
 		}
-		memmove(s->buf + s->nbuf, b, n);
-		s->nbuf += n;
+		if(k)
+			hnputl(s->buf + s->nbuf, n);
+		memmove(s->buf + s->nbuf + k, b, n);
+		s->nbuf += k + n;
 		unlock(&s->lk);
 	}
 	lock(&s->lk);
@@ -493,7 +667,7 @@ static void
 startreader(Sock *s)
 {
 	lock(&s->lk);
-	if(s->reading || s->pushing || s->eof || s->data < 0 || s->type != Sockstream){
+	if(s->reading || s->pushing || s->eof || s->data < 0 || s->type != Sockstream && !s->unix){
 		unlock(&s->lk);
 		return;
 	}
@@ -829,13 +1003,23 @@ __cxx_accept(int fd, Sockaddr *a, uint *n)
 }
 
 long
-__cxx_send(int fd, const void *b, long n, int)
+__cxx_send(int fd, const void *b, long n, int flags)
 {
 	Sock *s;
+	Msghdr m;
+	Iovec v;
 	long r;
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->unix){
+		memset(&m, 0, sizeof m);
+		v.base = (void*)b;
+		v.len = n;
+		m.iov = &v;
+		m.iovlen = 1;
+		return sendmsg(fd, &m, flags);
+	}
 	if(s->type != Sockstream || s->data < 0)
 		return seterrno(Enotconn);
 	while(s->pushing){
@@ -919,12 +1103,22 @@ sendto(int fd, const void *b, long n, int flags, const Sockaddr *a, uint)
 }
 
 long
-__cxx_recv(int fd, void *b, long n, int)
+__cxx_recv(int fd, void *b, long n, int flags)
 {
 	Sock *s;
+	Msghdr m;
+	Iovec v;
 
 	if((s = getsock(fd)) == nil)
 		return seterrno(Ebadf);
+	if(s->unix){
+		memset(&m, 0, sizeof m);
+		v.base = b;
+		v.len = n;
+		m.iov = &v;
+		m.iovlen = 1;
+		return recvmsg(fd, &m, flags);
+	}
 	if(s->type != Sockstream)
 		return recvfrom(fd, b, n, 0, nil, nil);
 	if(s->data < 0)
@@ -947,6 +1141,244 @@ __cxx_recv(int fd, void *b, long n, int)
 	memmove(s->buf, s->buf + n, s->nbuf);
 	unlock(&s->lk);
 	return n;
+}
+
+static long srvseq;
+
+/* posts fd in /srv as a record of a message */
+static int
+post(Rec *r, int fd)
+{
+	char buf[8+Nsrvname];
+	int sfd;
+
+	snprint(r->name, sizeof r->name, "cxx9.%d.%d", getpid(), ainc(&srvseq));
+	snprint(buf, sizeof buf, "/srv/%s", r->name);
+	if((sfd = create(buf, OWRITE, 0600)) < 0)
+		return -1;
+	if(fprint(sfd, "%d", fd) < 0){
+		close(sfd);
+		remove(buf);
+		return -1;
+	}
+	close(sfd);
+	return 0;
+}
+
+/* the fd of a record of a message */
+static int
+take(Rec *r)
+{
+	char buf[8+Nsrvname];
+	int fd;
+
+	r->name[Nsrvname-1] = 0;
+	if(r->kind == 's')
+		return strcmp(r->name, "0") == 0 ? shm_open(nil, 0100, 0) : __cxx_shmrecv(strtoull(r->name, nil, 16));
+	snprint(buf, sizeof buf, "/srv/%s", r->name);
+	if((fd = open(buf, ORDWR)) < 0 && (fd = open(buf, OREAD)) < 0)
+		fd = open(buf, OWRITE);
+	remove(buf);
+	if(fd < 0)
+		return seterrno(Ebadf);
+	if(r->kind == 'u')
+		return unixsock(Sockseqpacket, fd);
+	return fd;
+}
+
+/* what a record held, when the message is not sent */
+static void
+unpost(Rec *r)
+{
+	char buf[8+Nsrvname];
+
+	if(r->kind == 's'){
+		if(strcmp(r->name, "0") != 0)
+			closesocket(__cxx_shmrecv(strtoull(r->name, nil, 16)));
+		return;
+	}
+	snprint(buf, sizeof buf, "/srv/%s", r->name);
+	remove(buf);
+}
+
+/* a message: the number of fds, their records, what is sent */
+long
+sendmsg(int fd, const Msghdr *m, int)
+{
+	Sock *s, *fs;
+	Cmsghdr *c;
+	Rec *r;
+	uchar *b, *p;
+	int *fds, nfd, npost, i, ok;
+	usize n, cl;
+	long w;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(!s->unix)
+		return seterrno(Einval);
+	nfd = 0;
+	fds = nil;
+	if(m->control != nil && m->controllen >= sizeof(Cmsghdr)){
+		c = m->control;
+		cl = c->len < m->controllen ? c->len : m->controllen;
+		if(c->level == Solsocket && c->type == Scmrights && cl > sizeof(Cmsghdr)){
+			fds = (int*)(c + 1);
+			nfd = (cl - sizeof(Cmsghdr)) / sizeof(int);
+		}
+	}
+	n = 0;
+	for(i = 0; i < m->iovlen; i++)
+		n += m->iov[i].len;
+	if(nfd > 255 || 1 + nfd*sizeof(Rec) + n > Nmsg)
+		return seterrno(Emsgsize);
+	if((b = malloc(1 + nfd*sizeof(Rec) + n)) == nil)
+		return seterrno(Enomem);
+	b[0] = nfd;
+	r = (Rec*)(b + 1);
+	ok = 1;
+	for(npost = 0; npost < nfd && ok; npost++){
+		i = npost;
+		memset(&r[i], 0, sizeof r[i]);
+		if(__cxx_isshm(fds[i])){
+			r[i].kind = 's';
+			snprint(r[i].name, sizeof r[i].name, "%llux", __cxx_shmsend(fds[i]));
+		}else if((fs = getsock(fds[i])) != nil && fs->unix){
+			r[i].kind = 'u';
+			ok = post(&r[i], fs->data) == 0;
+		}else{
+			r[i].kind = 'f';
+			ok = post(&r[i], fds[i]) == 0;
+		}
+	}
+	p = (uchar*)(r + nfd);
+	for(i = 0; i < m->iovlen; i++){
+		memmove(p, m->iov[i].base, m->iov[i].len);
+		p += m->iov[i].len;
+	}
+	w = ok ? write(s->data, b, p - b) : -1;
+	if(w != p - b)
+		while(--npost >= 0)
+			unpost(&r[npost]);
+	free(b);
+	if(!ok)
+		return seterrno(Ebadf);
+	if(w != p - b)
+		return seterrno(Epipe);
+	return n;
+}
+
+long
+recvmsg(int fd, Msghdr *m, int flags)
+{
+	Sock *s;
+	Cmsghdr *c;
+	Rec *r;
+	uchar *b, *p;
+	int *fds, nfd, i, nfit, f;
+	long len, n, k;
+
+	if((s = getsock(fd)) == nil)
+		return seterrno(Ebadf);
+	if(!s->unix)
+		return seterrno(Einval);
+	for(;;){
+		startreader(s);
+		lock(&s->lk);
+		if(s->nbuf > 0)
+			break;
+		if(s->eof){
+			unlock(&s->lk);
+			return 0;
+		}
+		unlock(&s->lk);
+		if(s->nonblock || flags & Msgdontwait)
+			return seterrno(Eagain);
+		sleep(5);
+	}
+	/* take the message out of the buffer */
+	len = nhgetl(s->buf);
+	b = malloc(len > 0 ? len : 1);
+	if(b != nil)
+		memmove(b, s->buf + 4, len);
+	s->nbuf -= 4 + len;
+	memmove(s->buf, s->buf + 4 + len, s->nbuf);
+	unlock(&s->lk);
+	if(b == nil)
+		return seterrno(Enomem);
+	m->flags = 0;
+	nfd = len > 0 ? b[0] : 0;
+	if(len < 1 + nfd*sizeof(Rec)){
+		free(b);
+		return seterrno(Eio);
+	}
+	r = (Rec*)(b + 1);
+	nfit = 0;
+	fds = nil;
+	if(nfd > 0 && m->control != nil && m->controllen > sizeof(Cmsghdr)){
+		c = m->control;
+		nfit = (m->controllen - sizeof(Cmsghdr)) / sizeof(int);
+		fds = (int*)(c + 1);
+	}
+	k = 0;
+	for(i = 0; i < nfd; i++){
+		f = take(&r[i]);
+		if(i < nfit && f >= 0)
+			fds[k++] = f;
+		else{
+			if(f >= 0)
+				closesocket(f);
+			m->flags |= Msgctrunc;
+		}
+	}
+	if(m->control != nil){
+		if(k > 0){
+			c = m->control;
+			c->len = sizeof(Cmsghdr) + k*sizeof(int);
+			c->level = Solsocket;
+			c->type = Scmrights;
+			m->controllen = (c->len + sizeof(usize) - 1) & ~(sizeof(usize) - 1);
+		}else
+			m->controllen = 0;
+	}
+	p = (uchar*)(r + nfd);
+	len -= p - b;
+	n = 0;
+	for(i = 0; i < m->iovlen && n < len; i++){
+		k = len - n;
+		if(k > m->iov[i].len)
+			k = m->iov[i].len;
+		memmove(m->iov[i].base, p + n, k);
+		n += k;
+	}
+	if(n < len)
+		m->flags |= Msgtrunc;
+	free(b);
+	return n;
+}
+
+/* nfd, a dup of fd, names fd's socket or shared memory too */
+int
+__cxx_fddup(int fd, int nfd)
+{
+	Sock *s;
+
+	if(__cxx_isshm(fd))
+		return __cxx_shmdup(fd, nfd);
+	if((s = getsock(fd)) == nil)
+		return nfd;
+	if(nfd >= Nsock){
+		close(nfd);
+		return seterrno(Emfile);
+	}
+	lock(&s->lk);
+	s->nfd++;
+	s->ref++;
+	unlock(&s->lk);
+	lock(&tablock);
+	socks[nfd] = s;
+	unlock(&tablock);
+	return nfd;
 }
 
 static int
@@ -1059,6 +1491,11 @@ fcntl(int fd, int cmd, ...)
 	va_list arg;
 	int v;
 
+	if(cmd == Fdupfd || cmd == Fdupfdcloexec){
+		if((v = dup(fd, -1)) < 0)
+			return seterrno(Ebadf);
+		return __cxx_fddup(fd, v);
+	}
 	/* a file's: no flags, close-on-exec is fixed at open, no locks */
 	if((s = getsock(fd)) == nil){
 		switch(cmd){

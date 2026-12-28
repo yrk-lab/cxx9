@@ -1,7 +1,8 @@
 /*
  * include/sys/mman.h: mappings are page-aligned heap blocks, listed
  * so that munmap can free them.  MAP_FIXED within one of them zeroes
- * or reads in place.
+ * or reads in place.  Shared memory's fds (shm_open) map their block
+ * in rt/shm.c's segment.
  */
 #include <u.h>
 #include <libc.h>
@@ -29,6 +30,9 @@ enum
 };
 
 extern int	*__errno(void);
+extern int	__cxx_isshm(int);
+extern void	*__cxx_shmmap(int, uvlong);
+extern int	__cxx_shmunmap(void*);
 
 static Lock maplk;
 static Map *maps;
@@ -71,6 +75,8 @@ mmap(void *addr, uvlong len, int prot, int flags, int fd, vlong off)
 		fd = -1;
 	else if(fd < 0)
 		return fail(EBADF);
+	else if(__cxx_isshm(fd))
+		return (p = __cxx_shmmap(fd, len)) != nil ? p : (void*)-1;
 	else if((flags & Mapshared) != 0 && (prot & Protwrite) != 0)
 		return fail(ENODEV);
 	if((flags & Mapfixed) != 0){
@@ -114,6 +120,8 @@ munmap(void *addr, uvlong len)
 {
 	Map *m, **l;
 
+	if(__cxx_shmunmap(addr))
+		return 0;
 	lock(&maplk);
 	for(l = &maps; (m = *l) != nil; l = &m->next)
 		if(m->base == addr && len >= m->len){

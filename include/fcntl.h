@@ -29,8 +29,11 @@
 
 /*
  * fcntl (rt/net.c) knows a socket's O_NONBLOCK; a file has no flags
- * and close-on-exec is fixed when it is opened
+ * and close-on-exec is fixed when it is opened.  F_DUPFD_CLOEXEC is
+ * F_DUPFD.
  */
+#define F_DUPFD	0
+#define F_DUPFD_CLOEXEC	1030
 #define F_GETFD	1
 #define F_SETFD	2
 #define F_GETFL	3

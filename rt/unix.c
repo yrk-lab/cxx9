@@ -41,6 +41,8 @@ struct Utsname
 };
 
 extern int	*__errno(void);
+extern int	__cxx_fddup(int, int);	/* rt/net.c */
+extern int	closesocket(int);
 
 static int
 seterrno(int e)
@@ -90,21 +92,26 @@ uname(Utsname *u)
 	return 0;
 }
 
-/* dup(2) has two arguments: unistd.h's */
+/* dup(2) has two arguments: unistd.h's.  A socket's dup names it too */
 int
 __cxx_dup(int fd)
 {
-	if((fd = dup(fd, -1)) < 0)
+	int nfd;
+
+	if((nfd = dup(fd, -1)) < 0)
 		return seterrno(Einval);
-	return fd;
+	return __cxx_fddup(fd, nfd);
 }
 
 int
 dup2(int fd, int nfd)
 {
+	if(fd == nfd)
+		return nfd;
+	closesocket(nfd);
 	if(dup(fd, nfd) < 0)
 		return seterrno(Einval);
-	return nfd;
+	return __cxx_fddup(fd, nfd);
 }
 
 /* a process of its own already has what a session gives */
@@ -215,7 +222,7 @@ fdatasync(int)
 
 /* a file's owner is its file server's to set */
 int
-fchown(int, uid_t, gid_t)
+fchown(int, uint, uint)
 {
 	return seterrno(Eperm);
 }

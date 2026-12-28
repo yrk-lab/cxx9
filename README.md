@@ -88,11 +88,24 @@ waits goes in one write if it sets __cxx_netbatch.
 
 In C, bind, listen, accept, send, recv and close are macros
 (sys/socket.h says why).  C++ has overloads of the first five, and
-calls closesocket for close.
+unistd.h's close is closesocket.
+
+socketpair(AF_UNIX) makes a pipe, whose writes keep their bounds, into
+two sockets: each sendmsg is one message, at most 32 KB with its fds.
+The fds a message passes (SCM_RIGHTS) are posted in /srv by the sender
+and removed by the receiver; shared memory's go as their block.
+
+Shared memory (shm_open, then ftruncate and mmap) is one global
+segment (#g) that a program makes on its first shm_open and the
+programs it starts attach at the same address, by the name in
+$cxx9shm (rt/shm.c).  Its blocks are counted by the fds, mappings and
+messages that hold them, and the last one frees a block.  A name is
+never shared: each shm_open makes a new block.
 
 A C program with another C library can use the sockets without the
-rest: it compiles rt/net.c, puts include after its own headers, and
-defines __errno and __cxx_netproc, which rt/netproc.c does here.
+rest: it compiles rt/net.c and rt/shm.c, puts include after its own
+headers, and defines __errno and __cxx_netproc, which rt/netproc.c
+does here.
 
 ## Tests
 

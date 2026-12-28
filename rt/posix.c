@@ -20,6 +20,8 @@ typedef struct Dirent Dirent;
 typedef struct Dirstream Dirstream;
 
 extern int	*__errno(void);
+extern int	__cxx_isshm(int);
+extern int	__cxx_shmtruncate(int, vlong);
 extern int	rename(char*, char*);	/* rt/stdio.c */
 
 enum
@@ -432,6 +434,8 @@ ftruncate(int fd, vlong len)
 {
 	Dir n;
 
+	if(__cxx_isshm(fd))
+		return __cxx_shmtruncate(fd, len);
 	if(len < 0)
 		return seterr(EINVAL);
 	nulldir(&n);

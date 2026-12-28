@@ -2,7 +2,8 @@
  * POSIX sys/mman.h (rt/mman.c): mappings are copies in the heap.
  * Anonymous memory is zeroed, a file is read in; a shared writable
  * mapping of a file fails.  Protections and advice are ignored, and
- * munmap frees only a whole mapping.
+ * munmap frees only a whole mapping.  Shared memory (shm_open) is
+ * shared with the programs started from this one (rt/shm.c).
  */
 #ifndef __CXX_SYS_MMAN_H
 #define __CXX_SYS_MMAN_H
@@ -40,6 +41,9 @@ int	madvise(void*, size_t, int);
 int	msync(void*, size_t, int);
 int	mlock(const void*, size_t);
 int	munlock(const void*, size_t);
+/* a new block of shared memory whatever the name (rt/shm.c) */
+int	shm_open(const char*, int, mode_t);
+int	shm_unlink(const char*);
 #ifdef __cplusplus
 }
 #endif

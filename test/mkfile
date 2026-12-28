@@ -8,7 +8,7 @@
 
 cxx=edg
 SYS=9front
-TESTS=threads net
+TESTS=threads net unixsock
 
 <../files.mk
 

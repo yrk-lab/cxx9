@@ -1,7 +1,8 @@
 /*
- * POSIX unistd.h: what <filesystem> needs (rt/posix.c).  close and
- * access are the native ones (access's modes are POSIX's); the
- * native chdir leaves errno alone, so this one is __cxx_chdir.
+ * POSIX unistd.h: what <filesystem> needs (rt/posix.c).  access is
+ * the native one (its modes are POSIX's); close is closesocket
+ * (rt/net.c), which knows sockets and shared memory; the native chdir
+ * leaves errno alone, so this one is __cxx_chdir.
  * Plan 9 has no links: link, symlink and readlink fail.
  */
 #ifndef __CXX_UNISTD_H
@@ -32,7 +33,7 @@ extern "C" {
 int	access(const char*, int);
 long	sysconf(int);
 int	isatty(int);
-int	close(int);
+int	close(int) __asm__("closesocket");
 int	chdir(const char*) __asm__("__cxx_chdir");
 char*	getcwd(char*, size_t);
 int	rmdir(const char*);
