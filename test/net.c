@@ -20,7 +20,8 @@
 enum
 {
 	Port	= 17099,
-	Big	= 300000,
+	From	= 17101,	/* connect's own */
+	Big	= 1200000,	/* more than a connection holds */
 };
 
 int	failed;
@@ -66,7 +67,7 @@ recvall(int fd, char *p, int n)
 }
 
 static int
-server(void)
+server(ulong addr)
 {
 	struct sockaddr_in a;
 	int fd;
@@ -75,7 +76,7 @@ server(void)
 	memset(&a, 0, sizeof a);
 	a.sin_family = AF_INET;
 	a.sin_port = htons(Port);
-	a.sin_addr.s_addr = INADDR_ANY;
+	a.sin_addr.s_addr = htonl(addr);
 	if(fd < 0 || bind(fd, (struct sockaddr*)&a, sizeof a) < 0 || listen(fd, 5) < 0)
 		return -1;
 	nonblock(fd);
@@ -152,6 +153,92 @@ batch(int c, int s)
 	__cxx_netbatch = 0;
 }
 
+/*
+ * Sends to one that doesn't read: nobody reads a call before it is
+ * accepted.  A send that must not block takes what there is room for,
+ * select tells when there is more, and nothing is lost or out of order.
+ */
+static void
+slow(int srv, struct addrinfo *ai, char *big, char *got)
+{
+	static char *what[] = {"slow", "slow, few bytes", "slow, batch"};
+	int c, s, i, m, n, r;
+
+	for(i = 0; i < 3; i++){
+		m = i == 1 ? 10 : 1000;
+		__cxx_netbatch = i == 2;
+		c = socket(AF_INET, SOCK_STREAM, 0);
+		check(what[i], connect(c, ai->ai_addr, ai->ai_addrlen) == 0);
+		nonblock(c);
+		check("select, room", ready(c, 1, 0));
+		r = 0;
+		for(n = 0; n < Big; n += r){
+			r = Big-n < m ? Big-n : m;
+			if((r = send(c, big+n, r, 0)) < 0){
+				if(errno != EAGAIN)
+					break;
+				/* some are still on their way to the other end */
+				if(!ready(c, 1, 1000))
+					break;
+				r = 0;
+			}
+		}
+		check("send, full", r < 0 && errno == EAGAIN && n > 0 && n < Big);
+		check("select, full", !ready(c, 1, 50));
+		check("select, a slow call", ready(srv, 0, 5000));
+		s = accept(srv, 0, 0);
+		check("select, room again", ready(c, 1, 5000));
+		fcntl(s, F_SETFL, 0);
+		if(i == 2)	/* close sends what is held */
+			n += send(c, big+n, 100, 0);
+		close(c);
+		memset(got, 0, Big);
+		check("recv, slow", recvall(s, got, Big) == n && memcmp(big, got, n) == 0);
+		close(s);
+	}
+	__cxx_netbatch = 0;
+}
+
+/* listens at one address, and connects from one port */
+static void
+bound(void)
+{
+	struct ifaddrs *all, *f;
+	struct sockaddr_in a, from;
+	socklen_t n;
+	int srv, c, s;
+
+	srv = server(INADDR_LOOPBACK);
+	check("listen, one address", srv >= 0);
+	n = sizeof a;
+	check("getsockname", getsockname(srv, (struct sockaddr*)&a, &n) == 0
+		&& a.sin_addr.s_addr == htonl(INADDR_LOOPBACK) && a.sin_port == htons(Port));
+	c = socket(AF_INET, SOCK_STREAM, 0);
+	memset(&from, 0, sizeof from);
+	from.sin_family = AF_INET;
+	from.sin_port = htons(From);
+	check("bind, connect", bind(c, (struct sockaddr*)&from, sizeof from) == 0
+		&& connect(c, (struct sockaddr*)&a, sizeof a) == 0);
+	check("select, bound call", ready(srv, 0, 5000));
+	n = sizeof from;
+	s = accept(srv, (struct sockaddr*)&from, &n);
+	check("its port", s >= 0 && from.sin_port == htons(From));
+	close(c);
+	close(s);
+	getifaddrs(&all);
+	for(f = all; f != 0; f = f->ifa_next)
+		if(f->ifa_addr->sa_family == AF_INET && (f->ifa_flags & IFF_LOOPBACK) == 0)
+			break;
+	if(f != 0){
+		a.sin_addr = ((struct sockaddr_in*)f->ifa_addr)->sin_addr;
+		c = socket(AF_INET, SOCK_STREAM, 0);
+		check("another address refused", connect(c, (struct sockaddr*)&a, sizeof a) < 0);
+		close(c);
+	}
+	freeifaddrs(all);
+	check("close, one address", close(srv) == 0);
+}
+
 /* the VM's own address and the loopback */
 static void
 ifaddrs(void)
@@ -193,7 +280,7 @@ main(void)
 	ifaddrs();
 
 	check("AF_INET6 refused", socket(AF_INET6, SOCK_STREAM, 0) < 0 && errno == EAFNOSUPPORT);
-	srv = server();
+	srv = server(INADDR_ANY);
 	check("listen", srv >= 0);
 	n = sizeof from;
 	check("accept, nobody yet", accept(srv, (struct sockaddr*)&from, &n) < 0 && errno == EAGAIN);
@@ -231,6 +318,7 @@ main(void)
 	got = malloc(Big);
 	for(i = 0; i < Big; i++)
 		big[i] = i*7 + i/251;
+	fcntl(s, F_SETFL, 0);
 	check("send, big", send(s, big, Big, 0) == Big);
 	check("recv, big", recvall(c, got, Big) == Big && memcmp(big, got, Big) == 0);
 
@@ -243,6 +331,8 @@ main(void)
 	check("select, the end", ready(s, 0, 5000));
 	check("recv, the end", recv(s, buf, sizeof buf, 0) == 0);
 	close(s);
+
+	slow(srv, ai, big, got);
 
 	/* a connect that does not wait */
 	c = socket(AF_INET, SOCK_STREAM, 0);
@@ -274,6 +364,7 @@ main(void)
 	close(c);
 	freeaddrinfo(ai);
 	close(srv);
+	bound();
 	free(big);
 	free(got);
 	printf("net: %s\n", failed ? "FAIL" : "PASS");

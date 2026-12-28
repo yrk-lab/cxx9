@@ -82,9 +82,13 @@ rt/net.c has BSD sockets over /net: TCP, connect with or without
 waiting, UDP, select, and names through /net/cs.  A process for each
 connection and each UDP socket reads into a buffer, and select looks at
 the buffers every 5 ms.  Sockets are asked for as AF_INET; a listening
-one takes IPv6 calls too.  Standard input can be selected if the
-program has a __cxx_stdinready (rt/net.c), and what is sent between two
-waits goes in one write if it sets __cxx_netbatch.
+one takes IPv6 calls too.  bind's address and port are the ones that
+listen announces and connect calls from.  A send on a socket that must
+not block takes what the kernel's queue has room for, which it learns
+from the conversation's status file, and select tells when there is
+some.  Standard input can be selected if the program has a
+__cxx_stdinready (rt/net.c), and what is sent between two waits goes in
+one write if it sets __cxx_netbatch.
 
 In C, bind, listen, accept, send, recv and close are macros
 (sys/socket.h says why).  C++ has overloads of the first five, and
