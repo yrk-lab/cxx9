@@ -56,6 +56,9 @@
 #define remove	__libc_remove
 #define read	__libc_read
 #define write	__libc_write
+#define pwrite	__libc_pwrite
+#define dup	__libc_dup
+#define sleep	__libc_sleep
 #define perror	__libc_perror
 #define setjmp	__libc_setjmp
 #define longjmp	__libc_longjmp
@@ -104,6 +107,9 @@
 #undef remove
 #undef read
 #undef write
+#undef pwrite
+#undef dup
+#undef sleep
 #undef perror
 #undef setjmp
 #undef longjmp
