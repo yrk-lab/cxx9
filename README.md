@@ -8,8 +8,8 @@ Plan 9 use one copy of it:
 - EDG's front end, which translates C++ to C (edg9);
 - clang, whose objects link with 6c's (the llvm-project fork, branch
   plan9, plan9/interop.md);
-- clang and llvm-cbe, by way of C (cbe/README.md).  ottd-p9 still has
-  a runtime of its own and is to move here.
+- clang and llvm-cbe, by way of C (cbe/README.md), as OpenTTD is
+  built (ottd-p9).
 
 libc++ itself is not here.  It is in two branches of the llvm-project
 fork: plan9 has version 23, for clang and llvm-cbe, and
@@ -51,6 +51,25 @@ the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c, and
 edg/cas9front.c or edg/cas9legacy.c.
 7c's has been compiled, not run.
 edg/atomic.c needs cc's -p.
+
+## A system library, later
+
+It is to be installed with the system one day, headers and libraries,
+so that a C++ program needs only a mkfile.  Until then a change here
+keeps that possible:
+
+- One build serves every program: no #ifdef and no build option for
+  one of them.  What a program chooses, it sets when it runs, in a
+  variable (__cxx_netbatch) or by a call.
+- Nothing here knows where the tree is.  A program's mkfile names it
+  once, in a variable, and takes include and a front end's include
+  below it.
+- No name outside the standards' without __cxx_.
+
+What it waits for: 6c, 6l and ar that know #pragma dupok in the
+system itself (cbe/dupok has the changes), and types in the headers
+that stay as they are, as programs will no longer be built with the
+library.
 
 ## Names
 
