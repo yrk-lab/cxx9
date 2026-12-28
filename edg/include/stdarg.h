@@ -5,6 +5,10 @@
 #ifndef __CXX_STDARG_H
 #define __CXX_STDARG_H
 
+#ifndef __cplusplus
+#include <stddef.h>	/* C has what C++ compilers predefine there */
+#endif
+
 #ifndef USED
 #define USED(x)	if(x){}else{}
 #endif

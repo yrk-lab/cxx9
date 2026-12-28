@@ -2,8 +2,8 @@
 
 The C library under C++ on Plan 9: what ISO C, POSIX threads and the
 rest of POSIX that C++ programs and libc++ call have and Plan 9's libc
-has not, over that libc, not APE.  Three ways to compile C++ for
-Plan 9 use one copy of it:
+has not, over that libc, not APE.  Programs in C can use it too (In C,
+below).  Three ways to compile C++ for Plan 9 use one copy of it:
 
 - EDG's front end, which translates C++ to C (edg9);
 - clang, whose objects link with 6c's (the llvm-project fork, branch
@@ -28,6 +28,8 @@ plan9-libcxx17 version 17, for EDG.  This library knows of neither.
                   clang++
     cbe/          llvm-cbe's part: headers (cbe/include), throwing,
                   and the scripts ll2c and c++l
+    c/            what a program in C needs beside EDG's part:
+                  headers (c/include) and the library's mkfile
     files.mk      the lists of sources, for the mkfiles of who
                   builds them
     test/         tests of what C++'s own tests don't reach
@@ -51,6 +53,29 @@ the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c, and
 edg/cas9front.c or edg/cas9legacy.c.
 7c's has been compiled, not run.
 edg/atomic.c needs cc's -p.
+
+## In C
+
+A program in ISO C and POSIX, compiled with 5c, 6c, 7c or 8c, takes
+the library that mk makes in c/, with EDG's headers and entry points,
+as EDG's C++ is C by the time the compiler sees it:
+
+    CFLAGS=$CFLAGS -p '-Dmain=__cxxmain' -I$CXX9/c/include\
+    	-I$CXX9/edg/include -I$CXX9/include
+    ... $CXX9/c/main.$O $CXX9/c/libcxx9.a$O
+
+or threadmain.$O for main.$O if it is a program of libthread's, as one
+that uses sdl9's SDL is.  Warzone 2100 (warzone9) is built this way.
+
+c/include has stdbool.h, which C++ has no use for, a stddef.h, and
+__cxx_cc.h, which gives what the C++ compilers define by themselves
+and the C compilers do not.  Two things stay as those compilers have
+them: bool is an enum, so a value other than 0 or 1 stays what it is,
+and sizeof has 32 bits where size_t has 64, so printf's %zu needs
+(size_t)sizeof x.
+
+A file that includes u.h and libc.h should do so in place of these
+headers, not beside them: their macros rename what libc.h declares.
 
 ## A system library, later
 

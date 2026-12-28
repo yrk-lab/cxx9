@@ -140,3 +140,16 @@ strxfrm(char *d, char *s, usize n)
 		memmove(d, s, len+1);
 	return len;
 }
+
+/* include/strings.h */
+int
+strcasecmp(char *a, char *b)
+{
+	return cistrcmp(a, b);
+}
+
+int
+strncasecmp(char *a, char *b, usize n)
+{
+	return cistrncmp(a, b, n);
+}

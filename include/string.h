@@ -2,6 +2,7 @@
 #ifndef __CXX_STRING_H
 #define __CXX_STRING_H
 #include <stddef.h>
+#include <strings.h>	/* as glibc's has it */
 
 #ifdef __cplusplus
 extern "C" {
