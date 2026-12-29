@@ -1,11 +1,9 @@
 /*
  * The ISO C math.h functions that libc lacks: the float (f) and
  * long double (l) forms, long double being double, and those of
- * C99.  libc has sin cos tan asin acos atan atan2 sinh cosh tanh
- * exp pow sqrt fabs floor ceil fmod frexp ldexp modf
- * hypot.  log and log10 are here in place of libc's, which give NaN
- * for 0 and infinity.  Correct for ordinary values; errno is not set,
- * and fma is not fused.
+ * C99.  libc has sqrt frexp ldexp modf, and fdlibm.h
+ * says which come from Sun's fdlibm.  Those below are correct for
+ * ordinary values; errno is not set, and fma is not fused.
  */
 #include <u.h>
 #include <libc.h>
@@ -16,7 +14,13 @@ enum
 	INTMAX	= 2147483647,
 };
 
+double	acosh(double);
+double	asinh(double);
+double	atanh(double);
+double	cbrt(double);
 double	erfc(double);
+double	expm1(double);
+double	log1p(double);
 
 #define	Two52	4503599627370496.0
 #define	Ln2	0.69314718055994530942
@@ -47,38 +51,6 @@ static int
 special(double x)
 {
 	return isNaN(x) || isInf(x, 0);
-}
-
-/* libc's, with the values ISO C has for 0 and infinity */
-double
-log(double x)
-{
-	double z, zz, t;
-	int e;
-
-	if(isNaN(x) || isInf(x, 1))
-		return x;
-	if(x == 0)
-		return Inf(-1);
-	if(x < 0)
-		return NaN();
-	x = frexp(x, &e);
-	if(x < 0.707106781186547524){
-		x *= 2;
-		e--;
-	}
-	z = (x-1) / (x+1);
-	zz = z*z;
-	/* Hart & Cheney's 2705 */
-	t = ((0.421087371217979714*zz - 9.63769093377840513)*zz + 30.9572928215376501)*zz - 24.0139179559210510;
-	t /= ((zz - 8.91110902798312337)*zz + 19.4809660700889731)*zz - 12.0069589779605255;
-	return t*z + e*0.693147180559945309;
-}
-
-double
-log10(double x)
-{
-	return log(x) * 0.4342944819032518276511;
 }
 
 double
@@ -239,52 +211,11 @@ remainder(double x, double y)
 }
 
 double
-cbrt(double x)
-{
-	double a, y;
-
-	if(x == 0 || special(x))
-		return x;
-	a = fabs(x);
-	y = pow(a, 1.0/3);
-	y -= (y*y*y - a)/(3*y*y);
-	return copysign(y, x);
-}
-
-double
 exp2(double x)
 {
 	if(x == floor(x) && fabs(x) < 2000)
 		return ldexp(1, x);
 	return pow(2, x);
-}
-
-double
-expm1(double x)
-{
-	double u;
-
-	if(special(x))
-		return x > 0 || isNaN(x) ? exp(x) : -1;
-	u = exp(x);
-	if(u == 1)
-		return x;
-	if(u-1 == -1)
-		return -1;
-	return (u-1)*x/log(u);
-}
-
-double
-log1p(double x)
-{
-	double u;
-
-	if(special(x))
-		return log(1+x);
-	u = 1+x;
-	if(u == 1)
-		return x;
-	return log(u)*x/(u-1);
 }
 
 double
@@ -327,12 +258,6 @@ logb(double x)
 }
 
 double
-scalbn(double x, int n)
-{
-	return ldexp(x, n);
-}
-
-double
 scalbln(double x, long n)
 {
 	return ldexp(x, n);
@@ -342,35 +267,6 @@ double
 nan(char*)
 {
 	return NaN();
-}
-
-double
-asinh(double x)
-{
-	double a;
-
-	if(special(x))
-		return x;
-	a = fabs(x);
-	return copysign(log1p(a + a*a/(1 + sqrt(1 + a*a))), x);
-}
-
-double
-acosh(double x)
-{
-	if(x < 1)
-		return NaN();
-	if(x > 1e8)
-		return log(x) + Ln2;
-	return log(x + sqrt(x*x - 1));
-}
-
-double
-atanh(double x)
-{
-	if(fabs(x) > 1)
-		return NaN();
-	return 0.5*log1p(2*x/(1-x));
 }
 
 double
