@@ -183,7 +183,10 @@ start(void *self, void (*fn)(void*), void *arg, ulong size, void **stk)
 	return proccreate(launched, l, size);
 }
 
-/* threadexitsall ends them with a note, too late for abort */
+/*
+ * threadexitsall ends them with a note, too late for abort, and
+ * without waiting for them, too soon for exit (rt/exit.c)
+ */
 static void
 killkin(void)
 {
@@ -195,6 +198,9 @@ killkin(void)
 	for(p = _threadpq.head; p != nil; p = p->next)
 		if(p->pid != me && p->pid > 0)
 			postnote(PNPROC, p->pid, "kill");
+	for(p = _threadpq.head; p != nil; p = p->next)
+		if(p->pid != me && p->pid > 0)
+			__cxx_awaitgone(p->pid);
 	unlock(&_threadpq.lock);
 }
 

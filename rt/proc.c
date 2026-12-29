@@ -79,11 +79,31 @@ static int	pids[Nprocs];	/* the processes forked here */
 static int	mainpid;
 static Lock	pidlk;
 
-/* kill the program's other processes, once each */
+/*
+ * wait, a second at most, for a killed process to be gone; it
+ * allocates nothing, as exit calls it holding malloc's lock
+ */
+void
+__cxx_awaitgone(int pid)
+{
+	char buf[32];
+	int i, fd;
+
+	snprint(buf, sizeof buf, "/proc/%d/status", pid);
+	for(i = 0; i < 100; i++){
+		fd = open(buf, OREAD);
+		if(fd < 0)
+			return;
+		close(fd);
+		sleep(10);
+	}
+}
+
+/* kill the program's other processes, once each, and wait for them */
 void
 __cxx_killkin(void)
 {
-	int i, me, ours;
+	int i, me, ours, gone[Nprocs+1], n;
 
 	if(_cxxlt != nil)
 		_cxxlt->killkin();
@@ -96,15 +116,21 @@ __cxx_killkin(void)
 		ours = pids[i] == me;
 	if(!ours)
 		return;
+	n = 0;
 	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
 		if(pids[i] != 0 && pids[i] != me){
 			postnote(PNPROC, pids[i], "kill");
+			gone[n++] = pids[i];
 			pids[i] = 0;
 		}
-	if(mainpid != me)
+	if(mainpid != me){
 		postnote(PNPROC, mainpid, "kill");
+		gone[n++] = mainpid;
+	}
 	unlock(&pidlk);
+	for(i = 0; i < n; i++)
+		__cxx_awaitgone(gone[i]);
 }
 
 /* more than Nprocs at once: the rest are not killed at exit */

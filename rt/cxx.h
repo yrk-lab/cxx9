@@ -51,4 +51,5 @@ extern Libthread	*_cxxlt;
 extern int	__cxx_procstart(void*, void (*)(void*), void*, ulong, void**);
 extern void	__cxx_procmain(void*, void (*)(void*), void*, ulong, void**);
 extern void	__cxx_killkin(void);
+extern void	__cxx_awaitgone(int);
 extern void	__cxx_threaddtors(void);
