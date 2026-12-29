@@ -1,9 +1,10 @@
 /*
  * What Sun's fdlibm wants, for its functions here: acos acosh asin
- * asinh atan atan2 atanh cbrt cos cosh exp expm1 fmod hypot log log10
- * log1p pow scalbn sin sinh tan tanh, and the k and rem files under
- * them; fabs is ours.  They stand in for libc's, which are wrong for
- * 0, infinity, NaN and large numbers, or are missing from it.
+ * asinh atan atan2 atanh cbrt ceil cos cosh exp expm1 floor fmod
+ * hypot log log10 log1p pow scalbn sin sinh tan tanh, and the k and
+ * rem files under them; fabs is ours.  They stand in for libc's,
+ * which are wrong for 0, infinity, NaN and large numbers, or are
+ * missing from it.
  * kencc's -x is 0-x, so where x may be 0 it's copysign(x, -1).
  */
 #include <u.h>

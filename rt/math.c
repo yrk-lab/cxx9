@@ -1,7 +1,7 @@
 /*
  * The ISO C math.h functions that libc lacks: the float (f) and
  * long double (l) forms, long double being double, and those of
- * C99.  libc has sqrt floor ceil frexp ldexp modf, and fdlibm.h
+ * C99.  libc has sqrt frexp ldexp modf, and fdlibm.h
  * says which come from Sun's fdlibm.  Those below are correct for
  * ordinary values; errno is not set, and fma is not fused.
  */

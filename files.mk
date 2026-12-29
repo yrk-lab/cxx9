@@ -1,10 +1,11 @@
 # The sources, for the mkfiles of who builds them (they run in rc).
 # The C library, all of it plain Plan 9 C:
-CXXRT=abort acos acosh asin asinh atan atan2 atanh cbrt cos cosh ctype\
-	exit exp expm1 fabs flock fmod hypot kcos krempio2 ksin ktan langinfo\
-	locale log log10 log1p math memalign misc mman net netproc posix pow\
-	proc rdwr rempio2 resource scalbn sem shm signal sin sinh stdio\
-	stdlib string strto tan tanh thread time unix wchar
+CXXRT=abort acos acosh asin asinh atan atan2 atanh cbrt ceil\
+	cos cosh ctype exit exp expm1 fabs flock floor fmod hypot kcos\
+	krempio2 ksin ktan langinfo locale log log10 log1p math\
+	memalign misc mman net netproc posix pow proc rdwr rempio2\
+	resource scalbn sem shm signal sin sinh stdio stdlib string\
+	strto tan tanh thread time unix wchar
 # and tm9front or tm9legacy, by the system.
 # A front end's part.  main and threadmain (EDG's) and callmain (clang's)
 # are linked as objects, not from the library.

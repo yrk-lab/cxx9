@@ -31,6 +31,11 @@ main(void)
 	nan = inf-inf;
 	pi = 3.14159265358979323846;
 	check("fabs", same(fabs(mzero), zero));
+	check("floor", same(floor(mzero), mzero) && floor(-.5) == -1 && floor(2.5) == 2
+		&& floor(-1e300) == -1e300 && isnan(floor(nan)));
+	check("ceil", same(ceil(mzero), mzero) && same(ceil(-.5), mzero) && ceil(2.5) == 3
+		&& ceil(-inf) == -inf);
+	check("round", same(round(-.4), mzero) && round(-2.5) == -3 && round(2.5) == 3);
 	check("fmod", isnan(fmod(5, zero)) && isnan(fmod(inf, 2)) && isnan(fmod(nan, 1))
 		&& fmod(5, inf) == 5 && same(fmod(-4, 2), mzero));
 	check("hypot", hypot(3, 4) == 5 && isnan(hypot(1, nan)) && hypot(nan, -inf) == inf
