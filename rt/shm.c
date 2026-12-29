@@ -15,11 +15,11 @@
  */
 #include <u.h>
 #include <libc.h>
+#include <tos.h>
 
 enum
 {
-	Arenava		= 0x500000000000ULL,
-	Arenalen	= 16ULL<<30,
+	Maxarena	= 16ULL<<30,
 	Page		= 4096,
 	Magic		= 0x6d687363,	/* "cshm" */
 	Nfd		= 1024,		/* as rt/net.c's sockets */
@@ -52,6 +52,7 @@ extern int	*__errno(void);
 extern int	(*__cxx_faulted)(char*);	/* rt/signal.c */
 
 static Arena	*arena;
+static uvlong	arenava, arenalen;	/* setspace */
 static char	segname[32];
 static Lock	shmlock;
 static uvlong	shmoff[Nfd];	/* an fd's block, 0 before ftruncate */
@@ -62,6 +63,24 @@ seterrno(int e)
 {
 	*__errno() = e;
 	return -1;
+}
+
+/*
+ * Where the segment goes, the same in every program: far above the heap
+ * and below the stack, by the size of the user's address space, which is
+ * 2^47 bytes on amd64 and 2^35 on arm64.
+ */
+static void
+setspace(void)
+{
+	uvlong top;
+
+	for(top = 1ULL<<32; top < (uintptr)_tos; top <<= 1)
+		;
+	arenava = top/8*5;
+	arenalen = top/4;
+	if(arenalen > Maxarena)
+		arenalen = Maxarena;
 }
 
 /* the segment is already here: a program started by exec keeps it */
@@ -84,7 +103,7 @@ haveseg(void)
 		/* name, R if read-only, base, top, ref */
 		n = tokenize(l, f, nelem(f));
 		for(i = 1; i < n; i++)
-			if(strtoull(f[i], nil, 16) == Arenava)
+			if(strtoull(f[i], nil, 16) == arenava)
 				return 1;
 	}
 	return 0;
@@ -113,7 +132,7 @@ faulted(char *note)
 	if(strncmp(note, "sys: trap: fault ", 17) != 0 || (p = strstr(note, "addr=")) == nil)
 		return 0;
 	a = strtoull(p + 5, nil, 0);
-	if(arena == nil || a < Arenava || a >= Arenava + Arenalen || haveseg())
+	if(arena == nil || a < arenava || a >= arenava + arenalen || haveseg())
 		return 0;
 	return segattach(0, segname, nil, 0) != (void*)-1;
 }
@@ -131,12 +150,13 @@ attach(void)
 		unlock(&shmlock);
 		return 0;
 	}
+	setspace();
 	if((name = getenv("cxx9shm")) != nil){
 		snprint(segname, sizeof segname, "%s", name);
 		free(name);
 		va = segattach(0, segname, nil, 0);
 		if(va == (void*)-1 && haveseg())
-			va = (void*)Arenava;
+			va = (void*)arenava;
 		if(va != (void*)-1){
 			arena = va;
 			__cxx_faulted = faulted;
@@ -155,7 +175,7 @@ attach(void)
 	close(fd);
 	snprint(buf, sizeof buf, "#g/%s/ctl", segname);
 	if((fd = open(buf, OWRITE)) < 0 ||
-	    fprint(fd, "va %#llux %#llux", Arenava, Arenalen) < 0 ||
+	    fprint(fd, "va %#llux %#llux", arenava, arenalen) < 0 ||
 	    (va = segattach(0, segname, nil, 0)) == (void*)-1){
 		if(fd >= 0)
 			close(fd);
@@ -205,7 +225,7 @@ balloc(uvlong len)
 			*prev = b->next;
 		goto found;
 	}
-	if(arena->top + len > Arenalen){
+	if(arena->top + len > arenalen){
 		unlock(&arena->lk);
 		return 0;
 	}
@@ -324,7 +344,7 @@ __cxx_shmsend(int fd)
 int
 __cxx_shmrecv(uvlong off)
 {
-	if(attach() < 0 || off < Page || off >= Arenalen || blk(off)->magic != Magic)
+	if(attach() < 0 || off < Page || off >= arenalen || blk(off)->magic != Magic)
 		return seterrno(Einval);
 	return newfd(off);
 }
@@ -397,7 +417,7 @@ __cxx_shmunmap(void *p)
 	uchar *a;
 
 	a = p;
-	if(arena == nil || a < (uchar*)arena + 2*Page || a >= (uchar*)arena + Arenalen)
+	if(arena == nil || a < (uchar*)arena + 2*Page || a >= (uchar*)arena + arenalen)
 		return 0;
 	shmput(a - Page - (uchar*)arena);
 	return 1;

@@ -9,6 +9,8 @@ CXXRT=abort ctype exit flock langinfo locale math memalign misc mman net\
 # EDG takes edg/cas9front or edg/cas9legacy too, by the system.
 CXXEDG=atomic builtin libthread state
 CXXCLANG=atexit libthread noinit unwind
+# and on arm64
+CXXCLANGarm64=notearm64
 # llvm-cbe's; it also takes edg/atomic, edg/cas9front or cas9legacy,
 # clang/atexit and clang/callmain, on 9legacy clang/main9legacy.s,
 # and catch.cpp, which is translated with libc++abi.
