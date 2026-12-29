@@ -48,6 +48,8 @@ struct sockaddr_in6 {
 #pragma pack off
 #endif
 
+#define IN6_IS_ADDR_LINKLOCAL(a)	((a)->s6_addr[0] == 0xfe && ((a)->s6_addr[1] & 0xc0) == 0x80)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

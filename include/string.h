@@ -28,6 +28,9 @@ char*	strpbrk(const char*, const char*);
 char*	strstr(const char*, const char*);
 char*	strtok(char*, const char*);
 char*	strdup(const char*);	/* POSIX */
+char*	strndup(const char*, size_t);
+size_t	strnlen(const char*, size_t);
+void*	memmem(const void*, size_t, const void*, size_t);	/* BSD */
 char*	strerror(int);
 char*	strsignal(int);
 int	strerror_r(int, char*, size_t);

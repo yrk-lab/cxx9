@@ -108,7 +108,7 @@ bsearch(void *key, void *base, usize n, usize size, int (*cmp)(void*, void*))
 	return nil;
 }
 
-extern void	__cxx_killkin(void);	/* proc.c */
+extern int	__cxx_killkin(void);	/* proc.c */
 
 void
 _Exit(int status)

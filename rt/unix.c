@@ -9,7 +9,9 @@
 
 enum
 {
+	Eperm	= 1,
 	Enoent	= 2,
+	Eintr	= 4,
 	Einval	= 22,
 	Enosys	= 38,
 };
@@ -40,6 +42,8 @@ struct Utsname
 };
 
 extern int	*__errno(void);
+extern int	__cxx_fddup(int, int);	/* rt/net.c */
+extern int	closesocket(int);
 
 static int
 seterrno(int e)
@@ -89,21 +93,26 @@ uname(Utsname *u)
 	return 0;
 }
 
-/* dup(2) has two arguments: unistd.h's */
+/* dup(2) has two arguments: unistd.h's.  A socket's dup names it too */
 int
 __cxx_dup(int fd)
 {
-	if((fd = dup(fd, -1)) < 0)
+	int nfd;
+
+	if((nfd = dup(fd, -1)) < 0)
 		return seterrno(Einval);
-	return fd;
+	return __cxx_fddup(fd, nfd);
 }
 
 int
 dup2(int fd, int nfd)
 {
+	if(fd == nfd)
+		return nfd;
+	closesocket(nfd);
 	if(dup(fd, nfd) < 0)
 		return seterrno(Einval);
-	return nfd;
+	return __cxx_fddup(fd, nfd);
 }
 
 /* a process of its own already has what a session gives */
@@ -157,4 +166,80 @@ char*
 dlerror(void)
 {
 	return "no shared libraries on Plan 9";
+}
+
+/* unistd.h: sleep in seconds; libc's sleep takes milliseconds */
+uint
+__cxx_sleep(uint s)
+{
+	sleep(s*1000);
+	return 0;
+}
+
+int
+usleep(uint us)
+{
+	sleep((us + 999) / 1000);
+	return 0;
+}
+
+/* wait for a note */
+int
+pause(void)
+{
+	while(sleep(1000000) == 0)
+		;
+	return seterrno(Eintr);
+}
+
+int
+gethostname(char *name, usize n)
+{
+	char *s;
+
+	if(n == 0)
+		return -1;
+	s = sysname();
+	if(s == nil)
+		s = "plan9";
+	strncpy(name, s, n);
+	name[n-1] = 0;
+	return 0;
+}
+
+uint geteuid(void) { return 0; }
+uint getgid(void) { return 0; }
+uint getegid(void) { return 0; }
+
+int
+getpagesize(void)
+{
+	return 4096;
+}
+
+/* a write is the file server's when it returns */
+int
+fsync(int)
+{
+	return 0;
+}
+
+int
+fdatasync(int)
+{
+	return 0;
+}
+
+/* a file's owner is its file server's to set */
+int
+fchown(int, uint, uint)
+{
+	return seterrno(Eperm);
+}
+
+/* sys/file.h: there are no locks */
+int
+flock(int, int)
+{
+	return 0;
 }

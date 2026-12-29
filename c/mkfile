@@ -25,6 +25,10 @@ rt.%.$O: ../rt/%.c ../rt/cxx.h
 edg.%.$O: ../edg/%.c ../rt/cxx.h
 	$CC $CFLAGS -I../rt -o $target ../edg/$stem.c
 
+# it walks libthread's processes
+edg.libthread.$O: ../edg/libthread.c ../rt/cxx.h
+	$CC $CFLAGS -I../rt -I/sys/src/libthread -o $target ../edg/libthread.c
+
 # its macros paste names, which only cpp does
 edg.atomic.$O: ../edg/atomic.c
 	$CC $CFLAGS -p -o $target $prereq

@@ -20,6 +20,8 @@ typedef struct Dirent Dirent;
 typedef struct Dirstream Dirstream;
 
 extern int	*__errno(void);
+extern int	__cxx_isshm(int);
+extern int	__cxx_shmtruncate(int, vlong);
 extern int	rename(char*, char*);	/* rt/stdio.c */
 
 enum
@@ -432,6 +434,8 @@ ftruncate(int fd, vlong len)
 {
 	Dir n;
 
+	if(__cxx_isshm(fd))
+		return __cxx_shmtruncate(fd, len);
 	if(len < 0)
 		return seterr(EINVAL);
 	nulldir(&n);
@@ -871,6 +875,41 @@ mkstemp(char *name)
 	}
 	seterrno();
 	return -1;
+}
+
+/* stdlib.h: make the directory that name, ending in XXXXXX, names */
+char*
+mkdtemp(char *name)
+{
+	static ulong n;
+	char *x;
+	int i, fd, len;
+	ulong v;
+
+	len = strlen(name);
+	if(len < 6 || strcmp(name+len-6, "XXXXXX") != 0){
+		seterr(EINVAL);
+		return nil;
+	}
+	x = name+len-6;
+	for(i = 0; i < 100; i++){
+		v = getpid()*7919 + n++*104729 + nsec();
+		snprint(x, 7, "%.6lux", v & 0xFFFFFF);
+		fd = create(name, OREAD|OEXCL, DMDIR|0700);
+		if(fd >= 0){
+			close(fd);
+			return name;
+		}
+	}
+	seterrno();
+	return nil;
+}
+
+/* the flags can only be O_CLOEXEC etc., which a new file needs not */
+int
+mkostemp(char *name, int)
+{
+	return mkstemp(name);
 }
 
 /* unistd.h: whether fd is a console */

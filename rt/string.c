@@ -141,6 +141,49 @@ strxfrm(char *d, char *s, usize n)
 	return len;
 }
 
+/* POSIX */
+char*
+strndup(char *s, usize n)
+{
+	char *t;
+	usize l;
+
+	for(l = 0; l < n && s[l] != 0; l++)
+		;
+	t = malloc(l+1);
+	if(t == nil)
+		return nil;
+	memmove(t, s, l);
+	t[l] = 0;
+	return t;
+}
+
+usize
+strnlen(char *s, usize n)
+{
+	usize l;
+
+	for(l = 0; l < n && s[l] != 0; l++)
+		;
+	return l;
+}
+
+void*
+memmem(void *h, usize hn, void *n, usize nn)
+{
+	uchar *p, *e;
+
+	if(nn == 0)
+		return h;
+	if(hn < nn)
+		return nil;
+	e = (uchar*)h + hn - nn;
+	for(p = h; p <= e; p++)
+		if(*p == *(uchar*)n && memcmp(p, n, nn) == 0)
+			return p;
+	return nil;
+}
+
 /* include/strings.h */
 int
 strcasecmp(char *a, char *b)

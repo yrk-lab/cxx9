@@ -85,7 +85,6 @@ server(ulong addr)
 }
 
 extern int	__cxx_netbatch;
-extern int	sleep(long);
 
 /* two UDP sockets, one bound to a port and one to whatever sendto takes */
 static void
@@ -146,7 +145,7 @@ batch(int c, int s)
 	__cxx_netbatch = 1;
 	send(c, "ab", 2, 0);
 	send(c, "cd", 2, 0);
-	sleep(300);
+	usleep(300*1000);
 	q = -1;
 	ioctl(s, FIONREAD, &q);
 	check("batch, held", q == 0);
@@ -188,6 +187,7 @@ slow(int srv, struct addrinfo *ai, char *big, char *got)
 		check("select, full", !ready(c, 1, 50));
 		check("select, a slow call", ready(srv, 0, 5000));
 		s = accept(srv, 0, 0);
+		ready(s, 0, 0);
 		check("select, room again", ready(c, 1, 5000));
 		fcntl(s, F_SETFL, 0);
 		if(i == 2)	/* close sends what is held */
@@ -351,10 +351,12 @@ main(void)
 	for(i = 0; i < Big; i++)
 		big[i] = i*7 + i/251;
 	fcntl(s, F_SETFL, 0);
+	ready(c, 0, 0);	/* from now on it is read, or the send would wait for ever */
 	check("send, big", send(s, big, Big, 0) == Big);
 	check("recv, big", recvall(c, got, Big) == Big && memcmp(big, got, Big) == 0);
 
 	/* the end, after what was sent just before it */
+	ready(s, 0, 0);
 	send(c, big, Big, 0);
 	check("close", close(c) == 0);
 	fcntl(s, F_SETFL, 0);

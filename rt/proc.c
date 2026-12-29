@@ -18,9 +18,9 @@
  * process's private stack has, a copy of its forker's.
  *
  * When the program exits, the other processes are killed
- * (__cxx_killkin): first thing in exit and _Exit (exit.c,
- * stdlib.c), before the static destructors, which could wait for a
- * thread or crash under one still running; as an atexit function of
+ * (__cxx_killkin): in exit and _Exit (exit.c, stdlib.c), which
+ * then end without the static destructors, as a killed process may
+ * hold malloc's lock or a destructor wait for a thread; as an atexit function of
  * main's, for a program that calls exits; and when a note ends one of
  * them (signal.c).  A child that a process forked, to exec something,
  * has a copy of the list and is not in it: it kills nobody.
@@ -79,32 +79,43 @@ static int	pids[Nprocs];	/* the processes forked here */
 static int	mainpid;
 static Lock	pidlk;
 
-/* kill the program's other processes, once each */
-void
+/* kill the program's other processes, once each; how many */
+int
 __cxx_killkin(void)
 {
-	int i, me, ours;
+	int i, me, ours, n;
 
+	n = 0;
 	if(_cxxlt != nil)
-		_cxxlt->killkin();
+		n = _cxxlt->killkin();
 	if(mainpid == 0)
-		return;
+		return n;
 	/* without the lock: a forked child's copy may be held for ever */
 	me = getpid();
 	ours = me == mainpid;
 	for(i = 0; i < Nprocs && !ours; i++)
 		ours = pids[i] == me;
 	if(!ours)
-		return;
+		return n;
 	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
 		if(pids[i] != 0 && pids[i] != me){
 			postnote(PNPROC, pids[i], "kill");
 			pids[i] = 0;
+			n++;
 		}
-	if(mainpid != me)
+	if(mainpid != me){
 		postnote(PNPROC, mainpid, "kill");
+		n++;
+	}
 	unlock(&pidlk);
+	return n;
+}
+
+static void
+killatexit(void)
+{
+	__cxx_killkin();
 }
 
 /* more than Nprocs at once: the rest are not killed at exit */
@@ -220,7 +231,7 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 		r->pid = pid;
 		longjmp(r->ret, 1);
 	}
-	atexit(__cxx_killkin);
+	atexit(killatexit);
 	stk = malloc(size);
 	if(stk == nil)
 		sysfatal("no stack for main");

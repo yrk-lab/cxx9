@@ -97,6 +97,8 @@ noteis(char *note, char *name)
 	return strncmp(note, name, n) == 0 && (note[n] == 0 || strcmp(note+n, "\n") == 0);
 }
 
+int	(*__cxx_faulted)(char*);
+
 static int
 notesig(void*, char *note)
 {
@@ -105,6 +107,10 @@ notesig(void*, char *note)
 
 	if(noteis(note, "kill"))
 		return 0;
+	if(noteis(note, "threadint"))	/* the runtime's own: rt/net.c */
+		return 1;
+	if(__cxx_faulted != nil && (*__cxx_faulted)(note))
+		return 1;
 	f = SIGDFL;
 	sig = 0;
 	if(noteis(note, "interrupt"))

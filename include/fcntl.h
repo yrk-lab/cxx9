@@ -27,6 +27,39 @@
 #define AT_FDCWD	(-100)
 #define AT_REMOVEDIR	0x200
 
+/*
+ * fcntl (rt/net.c) knows a socket's O_NONBLOCK; a file has no flags
+ * and close-on-exec is fixed when it is opened.  F_DUPFD_CLOEXEC is
+ * F_DUPFD.
+ */
+#define F_DUPFD	0
+#define F_DUPFD_CLOEXEC	1030
+#define F_GETFD	1
+#define F_SETFD	2
+#define F_GETFL	3
+#define F_SETFL	4
+#define FD_CLOEXEC	1
+
+/*
+ * Plan 9 has no record locks: a lock on any range of a file, read or
+ * write, locks all of it against other programs, by holding the
+ * exclusive-use file L.name beside it open (rt/flock.c)
+ */
+#define F_GETLK	5
+#define F_SETLK	6
+#define F_SETLKW	7
+#define F_RDLCK	0
+#define F_WRLCK	1
+#define F_UNLCK	2
+
+struct flock {
+	short	l_type;
+	short	l_whence;
+	off_t	l_start;
+	off_t	l_len;
+	pid_t	l_pid;
+};
+
 /* not libc's: goken's Linux-hosted one has an openat */
 #define openat	__cxx_openat
 
@@ -35,6 +68,7 @@ extern "C" {
 #endif
 int	__cxx_open(const char*, int, mode_t);
 int	openat(int, const char*, int, ...);
+int	fcntl(int, int, ...);
 #ifdef __cplusplus
 }
 #endif

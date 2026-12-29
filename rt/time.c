@@ -153,6 +153,44 @@ __cxx_gmtime(vlong *tp)
 	return &t;
 }
 
+/* POSIX */
+struct tm*
+gmtime_r(vlong *tp, struct tm *t)
+{
+	Tm p;
+
+	__cxx_tm(&p, *tp, 0);
+	fromtm(t, &p);
+	return t;
+}
+
+struct tm*
+localtime_r(vlong *tp, struct tm *t)
+{
+	Tm p;
+
+	__cxx_tm(&p, *tp, 1);
+	fromtm(t, &p);
+	return t;
+}
+
+/* BSD: mktime in UTC */
+vlong
+timegm(struct tm *t)
+{
+	vlong y;
+	int m;
+
+	y = t->tm_year + 1900LL + t->tm_mon/12;
+	m = t->tm_mon % 12;
+	if(m < 0){
+		m += 12;
+		y--;
+	}
+	return days(y, m+1, 1) * 86400 + (t->tm_mday-1) * 86400LL
+		+ t->tm_hour * 3600LL + t->tm_min * 60LL + t->tm_sec;
+}
+
 struct tm*
 __cxx_localtime(vlong *tp)
 {
@@ -326,13 +364,21 @@ strftime(char *s, usize max, char *fmt, struct tm *t)
 	return n;
 }
 
-/* include/time.h's POSIX clocks: realtime and monotonic are both nsec */
+/*
+ * include/time.h's POSIX clocks: realtime and monotonic are both
+ * nsec; a thread is a proc, so both CPU clocks are its /dev/cputime
+ */
 int
-clock_gettime(int, Timespec *ts)
+clock_gettime(int id, Timespec *ts)
 {
 	vlong ns;
+	long t[4];
 
-	ns = nsec();
+	if(id == 2 || id == 3){
+		times(t);
+		ns = (t[0] + t[1]) * 1000000LL;
+	}else
+		ns = nsec();
 	ts->tv_sec = ns / 1000000000;
 	ts->tv_nsec = ns % 1000000000;
 	return 0;

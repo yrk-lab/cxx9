@@ -66,6 +66,7 @@ int	pthread_attr_getdetachstate(const pthread_attr_t*, int*);
 int	pthread_attr_setstacksize(pthread_attr_t*, size_t);
 int	pthread_attr_getstacksize(const pthread_attr_t*, size_t*);
 int	pthread_attr_getstack(const pthread_attr_t*, void**, size_t*);
+int	pthread_attr_setstack(pthread_attr_t*, void*, size_t);	/* fails */
 /* as Linux has them: a thread's stack, and which process it is */
 int	pthread_getattr_np(pthread_t, pthread_attr_t*);
 int	pthread_gettid_np(pthread_t);

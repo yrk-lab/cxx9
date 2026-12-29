@@ -123,24 +123,50 @@ what then differs.
 ## Sockets
 
 rt/net.c has BSD sockets over /net: TCP, connect with or without
-waiting, UDP, select, and names through /net/cs.  A process for each
-connection and each UDP socket reads into a buffer, and select looks at
-the buffers every 5 ms.  Sockets are asked for as AF_INET; a listening
-one takes IPv6 calls too.  bind's address and port are the ones that
+waiting, UDP, select, poll, and names through /net/cs.  A process for
+each connection and each UDP socket reads into a buffer, and select and
+poll sleep until one of them has something.  Sockets are asked for as
+AF_INET; a listening one takes IPv6 calls too.  bind's address and port are the ones that
 listen announces and connect calls from.  A send on a socket that must
 not block takes what the kernel's queue has room for, which it learns
 from the conversation's status file, and select tells when there is
-some.  Standard input can be selected if the program has a
-__cxx_stdinready (rt/net.c), and what is sent between two waits goes in
-one write if it sets __cxx_netbatch.
+some; a wait for that alone looks every 5 ms.  What is sent between two
+waits goes in one write if the program sets __cxx_netbatch.
+
+select and poll take other fds too: a pipe, standard input, a terminal.
+Plan 9 can't tell whether a read would wait, so the first wait for such
+an fd starts a process that reads it, one read ahead, and read (rt/rdwr.c,
+in place of libc's) takes what that has; O_NONBLOCK works the same way.
+What was read ahead is lost to a program started afterwards, and to
+pread.  A file with a length is always ready, and so is every write.  A
+program with its own way to read standard input sets __cxx_stdinready
+(rt/net.c), which is asked every 5 ms.  read and write on a socket are
+recv and send.
+
+An fd that was waited for is closed with closesocket, or its reader
+keeps the pipe open.  close is that in C++ with clang and, in C, after
+sys/socket.h, sys/select.h or poll.h; EDG's C++ has to call it by name.
 
 In C, bind, listen, accept, send, recv and close are macros
 (sys/socket.h says why).  C++ has overloads of the first five, and
-calls closesocket for close.
+unistd.h's close is closesocket.
+
+socketpair(AF_UNIX) makes a pipe, whose writes keep their bounds, into
+two sockets: each sendmsg is one message, at most 32 KB with its fds.
+The fds a message passes (SCM_RIGHTS) are posted in /srv by the sender
+and removed by the receiver; shared memory's go as their block.
+
+Shared memory (shm_open, then ftruncate and mmap) is one global
+segment (#g) that a program makes on its first shm_open and the
+programs it starts attach at the same address, by the name in
+$cxx9shm (rt/shm.c).  Its blocks are counted by the fds, mappings and
+messages that hold them, and the last one frees a block.  A name is
+never shared: each shm_open makes a new block.
 
 A C program with another C library can use the sockets without the
-rest: it compiles rt/net.c, puts include after its own headers, and
-defines __errno and __cxx_netproc, which rt/netproc.c does here.
+rest: it compiles rt/net.c, rt/rdwr.c and rt/shm.c, puts include after its own
+headers, and defines __errno and __cxx_netproc, which rt/netproc.c
+does here.
 
 ## Tests
 
@@ -159,7 +185,8 @@ llvm-project fork.
 
 ## Not there
 
-- poll, and select for files.
+- Readers in a forked child: until it starts another program, it can't
+  receive from what its parent waited for.
 - Locales other than "C".
 - Process-wide getrusage: a thread is a process, and it gives the
   calling one's.

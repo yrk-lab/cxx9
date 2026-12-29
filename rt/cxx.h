@@ -16,6 +16,7 @@ extern void*	__cxx_state(void);	/* thread.c: this thread's state */
 extern void	__cxx_runmain(void (*)(void*), void*);
 extern int	__cxx_semdown(long*, vlong);
 extern void	__cxx_noteinit(void);	/* signal.c: from __cxx_procmain */
+extern int	(*__cxx_faulted)(char*);	/* signal.c: 1 if a fault's note is mended */
 
 /*
  * What a program can do its own way; nil if it doesn't.  They have no
@@ -41,13 +42,12 @@ struct Libthread
 	void	*(*state)(void);	/* this thread's, nil if it isn't thread.c's */
 	int	(*start)(void*, void (*)(void*), void*, ulong, void**);
 	void	*(*stack)(ulong*);	/* the running thread's, and its size */
-	void	(*killkin)(void);	/* the other processes */
-	void	(*exitall)(char*);
+	int	(*killkin)(void);	/* the other processes; how many */
 };
 
 extern Libthread	*_cxxlt;
 
 extern int	__cxx_procstart(void*, void (*)(void*), void*, ulong, void**);
 extern void	__cxx_procmain(void*, void (*)(void*), void*, ulong, void**);
-extern void	__cxx_killkin(void);
+extern int	__cxx_killkin(void);
 extern void	__cxx_threaddtors(void);
