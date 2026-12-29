@@ -118,19 +118,17 @@ killatexit(void)
 	__cxx_killkin();
 }
 
-/* more than Nprocs at once: the rest are not killed at exit */
+/* with pidlk held; more than Nprocs at once: the rest are not killed at exit */
 static void
 addpid(int pid)
 {
 	int i;
 
-	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
 		if(pids[i] == 0){
 			pids[i] = pid;
 			break;
 		}
-	unlock(&pidlk);
 }
 
 static void
@@ -215,8 +213,16 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 		n.self = r->self;
 		n.stk = r->stk;
 		n.size = r->size;
+		/*
+		 * the new process waits for its place in the list: ending the
+		 * program before that would leave the others running, and
+		 * leaving the list before that would keep its pid there
+		 */
+		lock(&pidlk);
 		pid = rfork(RFPROC|RFMEM|RFNOWAIT);
 		if(pid == 0){
+			lock(&pidlk);
+			unlock(&pidlk);
 			setfcr(fcr);
 			*forkreq = nil;
 			l = n;
@@ -227,7 +233,8 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 			_exits(nil);
 		}
 		if(pid > 0)
-			addpid(pid);	/* here, before it can run long */
+			addpid(pid);
+		unlock(&pidlk);
 		r->pid = pid;
 		longjmp(r->ret, 1);
 	}
