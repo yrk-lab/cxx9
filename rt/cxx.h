@@ -42,14 +42,12 @@ struct Libthread
 	void	*(*state)(void);	/* this thread's, nil if it isn't thread.c's */
 	int	(*start)(void*, void (*)(void*), void*, ulong, void**);
 	void	*(*stack)(ulong*);	/* the running thread's, and its size */
-	void	(*killkin)(void);	/* the other processes */
-	void	(*exitall)(char*);
+	int	(*killkin)(void);	/* the other processes; how many */
 };
 
 extern Libthread	*_cxxlt;
 
 extern int	__cxx_procstart(void*, void (*)(void*), void*, ulong, void**);
 extern void	__cxx_procmain(void*, void (*)(void*), void*, ulong, void**);
-extern void	__cxx_killkin(void);
-extern void	__cxx_awaitgone(int);
+extern int	__cxx_killkin(void);
 extern void	__cxx_threaddtors(void);

@@ -7,7 +7,7 @@
 #include <libc.h>
 #undef abort
 
-extern void	__cxx_killkin(void);
+extern int	__cxx_killkin(void);
 
 void
 abort(void)

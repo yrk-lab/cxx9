@@ -183,31 +183,23 @@ start(void *self, void (*fn)(void*), void *arg, ulong size, void **stk)
 	return proccreate(launched, l, size);
 }
 
-/*
- * threadexitsall ends them with a note, too late for abort, and
- * without waiting for them, too soon for exit (rt/exit.c)
- */
-static void
+/* kill the other processes; how many */
+static int
 killkin(void)
 {
 	Proc *p;
-	int me;
+	int me, n;
 
 	me = getpid();
+	n = 0;
 	lock(&_threadpq.lock);
 	for(p = _threadpq.head; p != nil; p = p->next)
-		if(p->pid != me && p->pid > 0)
+		if(p->pid != me && p->pid > 0){
 			postnote(PNPROC, p->pid, "kill");
-	for(p = _threadpq.head; p != nil; p = p->next)
-		if(p->pid != me && p->pid > 0)
-			__cxx_awaitgone(p->pid);
+			n++;
+		}
 	unlock(&_threadpq.lock);
+	return n;
 }
 
-static void
-exitall(char *s)
-{
-	threadexitsall(s);
-}
-
-Libthread	_cxxlibthread = {nil, state, start, stack, killkin, exitall};
+Libthread	_cxxlibthread = {nil, state, start, stack, killkin};

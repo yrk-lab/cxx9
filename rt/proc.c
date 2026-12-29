@@ -18,9 +18,9 @@
  * process's private stack has, a copy of its forker's.
  *
  * When the program exits, the other processes are killed
- * (__cxx_killkin): first thing in exit and _Exit (exit.c,
- * stdlib.c), before the static destructors, which could wait for a
- * thread or crash under one still running; as an atexit function of
+ * (__cxx_killkin): in exit and _Exit (exit.c, stdlib.c), which
+ * then end without the static destructors, as a killed process may
+ * hold malloc's lock or a destructor wait for a thread; as an atexit function of
  * main's, for a program that calls exits; and when a note ends one of
  * them (signal.c).  A child that a process forked, to exec something,
  * has a copy of the list and is not in it: it kills nobody.
@@ -79,58 +79,43 @@ static int	pids[Nprocs];	/* the processes forked here */
 static int	mainpid;
 static Lock	pidlk;
 
-/*
- * wait, a second at most, for a killed process to be gone; it
- * allocates nothing, as exit calls it holding malloc's lock
- */
-void
-__cxx_awaitgone(int pid)
-{
-	char buf[32];
-	int i, fd;
-
-	snprint(buf, sizeof buf, "/proc/%d/status", pid);
-	for(i = 0; i < 100; i++){
-		fd = open(buf, OREAD);
-		if(fd < 0)
-			return;
-		close(fd);
-		sleep(10);
-	}
-}
-
-/* kill the program's other processes, once each, and wait for them */
-void
+/* kill the program's other processes, once each; how many */
+int
 __cxx_killkin(void)
 {
-	int i, me, ours, gone[Nprocs+1], n;
+	int i, me, ours, n;
 
+	n = 0;
 	if(_cxxlt != nil)
-		_cxxlt->killkin();
+		n = _cxxlt->killkin();
 	if(mainpid == 0)
-		return;
+		return n;
 	/* without the lock: a forked child's copy may be held for ever */
 	me = getpid();
 	ours = me == mainpid;
 	for(i = 0; i < Nprocs && !ours; i++)
 		ours = pids[i] == me;
 	if(!ours)
-		return;
-	n = 0;
+		return n;
 	lock(&pidlk);
 	for(i = 0; i < Nprocs; i++)
 		if(pids[i] != 0 && pids[i] != me){
 			postnote(PNPROC, pids[i], "kill");
-			gone[n++] = pids[i];
 			pids[i] = 0;
+			n++;
 		}
 	if(mainpid != me){
 		postnote(PNPROC, mainpid, "kill");
-		gone[n++] = mainpid;
+		n++;
 	}
 	unlock(&pidlk);
-	for(i = 0; i < n; i++)
-		__cxx_awaitgone(gone[i]);
+	return n;
+}
+
+static void
+killatexit(void)
+{
+	__cxx_killkin();
 }
 
 /* more than Nprocs at once: the rest are not killed at exit */
@@ -246,7 +231,7 @@ __cxx_procmain(void *self, void (*f)(void*), void *arg, ulong size, void **stkp)
 		r->pid = pid;
 		longjmp(r->ret, 1);
 	}
-	atexit(__cxx_killkin);
+	atexit(killatexit);
 	stk = malloc(size);
 	if(stk == nil)
 		sysfatal("no stack for main");
