@@ -348,6 +348,22 @@ findsock(int fd)
 	return s;
 }
 
+/* fd's Sock, which stays until sockput though fd is closed */
+static Sock*
+holdsock(int fd)
+{
+	Sock *s;
+
+	lock(&tablock);
+	if((s = socks[fd]) != nil){
+		lock(&s->lk);
+		s->ref++;
+		unlock(&s->lk);
+	}
+	unlock(&tablock);
+	return s;
+}
+
 /* read, write and stdio's close go through here from now on */
 static void
 hook(void)
@@ -872,25 +888,10 @@ wakedgram(Sock *s)
 	write(s->data, &h, Udphdrsize);
 }
 
-int
-closesocket(int fd)
+/* the last fd of s closes */
+static void
+endsock(Sock *s)
 {
-	Sock *s;
-
-	if(__cxx_isshm(fd))
-		return __cxx_shmclose(fd);
-	if((s = findsock(fd)) == nil)
-		return close(fd);
-	lock(&tablock);
-	socks[fd] = nil;
-	unlock(&tablock);
-	lock(&s->lk);
-	if(--s->nfd > 0){	/* a dup still has it */
-		unlock(&s->lk);
-		sockput(s);
-		return close(fd);
-	}
-	unlock(&s->lk);
 	flush(s, 1);
 	lock(&s->lk);
 	s->closed = 1;
@@ -904,8 +905,34 @@ closesocket(int fd)
 		fprint(s->ctl, "hangup");	/* ends listen */
 	else if(s->ctl >= 0)
 		disconnect(s);
+}
+
+int
+closesocket(int fd)
+{
+	Sock *s;
+	int n;
+
+	if(__cxx_isshm(fd))
+		return __cxx_shmclose(fd);
+	if((s = findsock(fd)) == nil)
+		return close(fd);
+	lock(&s->lk);
+	n = --s->nfd;
+	unlock(&s->lk);
+	if(n == 0)	/* else a dup still has it */
+		endsock(s);
+	/*
+	 * both at once: a poll that found fd open but without a Sock would
+	 * give it a new one, which the next file with this number got
+	 */
+	lock(&tablock);
+	n = close(fd);
+	socks[fd] = nil;
+	unlock(&tablock);
+	news(s);
 	sockput(s);
-	return close(fd);
+	return n;
 }
 
 /* an address to "tcp!addr!port" */
@@ -1053,7 +1080,7 @@ static void
 startreader(Sock *s, int fd)
 {
 	lock(&s->lk);
-	if(s->plain && s->data < 0 && !s->eof)
+	if(s->plain && s->data < 0 && !s->eof && !s->closed)
 		s->data = dup(fd, -1);
 	if(s->reading || s->pushing || s->closed || s->eof || s->data < 0 || s->type != Sockstream && !s->unix){
 		unlock(&s->lk);
@@ -1922,8 +1949,10 @@ state(int fd, int want, int *tick)
 		}
 		return want;
 	}
-	if((s = anysock(fd, &bad)) == nil)
+	if(anysock(fd, &bad) == nil)
 		return bad ? Pollnval : want;
+	if((s = holdsock(fd)) == nil)
+		return Pollnval;	/* closed since */
 	if(want & Pollin)
 		startreader(s, fd);
 	r = 0;
@@ -1949,6 +1978,7 @@ state(int fd, int want, int *tick)
 		else if(s->dialed && !s->pushing)
 			*tick = 1;	/* a full queue */
 	}
+	sockput(s);
 	return r & (want|Pollerr|Pollhup);
 }
 
