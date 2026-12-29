@@ -51,7 +51,7 @@ breaks one of them changes both.
 rt/*.c and edg/*.c compile with 5c, 6c, 7c and 8c, on 9front and on
 the 4th edition (9legacy): SYS picks rt/tm9front.c or rt/tm9legacy.c, and
 edg/cas9front.c or edg/cas9legacy.c.
-7c's has been compiled, not run.
+7c's has been compiled, not run; clang's for arm64 has.
 edg/atomic.c needs cc's -p.
 
 ## In C
