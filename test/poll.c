@@ -247,6 +247,42 @@ forked(void)
 	close(q[1]);
 }
 
+static void*
+waiter(void *fd)
+{
+	return (void*)(vlong)poll1(*(int*)fd, POLLIN, 1000);
+}
+
+/* an fd closed while another thread waits for it leaves nothing to the next with its number */
+static void
+closed(void)
+{
+	pthread_t t;
+	void *r;
+	char b[8];
+	int i, p[2], q[2], n, m;
+
+	n = m = 0;
+	for(i = 0; i < 20; i++){
+		socketpair(AF_UNIX, SOCK_SEQPACKET, 0, p);
+		pthread_create(&t, 0, waiter, &p[0]);
+		usleep(20*1000);
+		close(p[0]);
+		pthread_join(t, &r);
+		if((vlong)r == POLLNVAL)
+			n++;
+		pipe(q);
+		write(q[1], "new", 3);
+		if(q[0] == p[0] && poll1(q[0], POLLIN, 200) == POLLIN && read(q[0], b, sizeof b) == 3)
+			m++;
+		close(p[1]);
+		close(q[0]);
+		close(q[1]);
+	}
+	check("closed while waited for", n == 20);
+	check("the next fd is its own", m == 20);
+}
+
 static int	ping[2], pong[2];
 
 static void*
@@ -329,6 +365,7 @@ main(void)
 	others();
 	input();
 	forked();
+	closed();
 	timing();
 	speed(0);
 	speed(1);
