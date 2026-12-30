@@ -1,7 +1,8 @@
 /*
  * What a Unix program asks of its process: environ, setenv and
  * unsetenv, fork with execv and execve, waitpid's statuses,
- * close-on-exec, times, rewinddir, setlocale, EPIPE and pthread_exit.  Prints a line for each and
+ * close-on-exec, times, rewinddir, setlocale, EPIPE, pthread_exit
+ * and its cleanup handlers.  Prints a line for each and
  * FAIL for what is wrong.
  */
 #include <stdio.h>
@@ -168,10 +169,25 @@ epipe(void)
 	close(p[1]);
 }
 
+static int cleaned;
+
+static void
+cleanup(void *arg)
+{
+	cleaned = cleaned*10 + (int)(long)arg;
+}
+
+/* pthread_exit runs the handlers pushed, last first */
 static void*
 early(void *arg)
 {
+	pthread_cleanup_push(cleanup, (void*)1);
+	pthread_cleanup_push(cleanup, (void*)2);
+	pthread_cleanup_pop(0);
+	pthread_cleanup_push(cleanup, (void*)3);
 	pthread_exit(arg);
+	pthread_cleanup_pop(0);
+	pthread_cleanup_pop(0);
 	return NULL;
 }
 
@@ -183,6 +199,7 @@ threads(void)
 
 	check("pthread_exit", pthread_create(&t, NULL, early, (void*)42) == 0
 		&& pthread_join(t, &r) == 0 && r == (void*)42);
+	check("pthread_cleanup_push", cleaned == 31);
 }
 
 int

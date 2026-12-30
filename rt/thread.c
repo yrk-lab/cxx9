@@ -80,9 +80,17 @@ struct Thread
 	long	wsem;		/* waiting on a condition variable */
 	Thread	*wnext;
 	jmp_buf	exitjmp;	/* pthread_exit */
+	struct __cxx_cleanup	*cleanup;
 };
 
 /* include/pthread.h */
+struct __cxx_cleanup
+{
+	void	(*__fn)(void*);
+	void	*__arg;
+	struct __cxx_cleanup	*__next;
+};
+
 struct Attr
 {
 	void	*stk;
@@ -319,6 +327,29 @@ pthread_detach(Thread *t)
 	return 0;
 }
 
+void
+__cxx_cleanpush(struct __cxx_cleanup *c)
+{
+	Thread *t;
+
+	t = self();
+	c->__next = t->cleanup;
+	t->cleanup = c;
+}
+
+void
+__cxx_cleanpop(int run)
+{
+	Thread *t;
+	struct __cxx_cleanup *c;
+
+	t = self();
+	c = t->cleanup;
+	t->cleanup = c->__next;
+	if(run)
+		c->__fn(c->__arg);
+}
+
 /* the main thread's exit ends the program */
 void
 pthread_exit(void *ret)
@@ -326,6 +357,8 @@ pthread_exit(void *ret)
 	Thread *t;
 
 	t = self();
+	while(t->cleanup != nil)
+		__cxx_cleanpop(1);
 	if(t == &mainthread)
 		exit(0);
 	t->ret = ret;

@@ -58,6 +58,17 @@ int	pthread_create(pthread_t*, const pthread_attr_t*, void *(*)(void*), void*);
 int	pthread_join(pthread_t, void**);
 int	pthread_detach(pthread_t);
 __attribute__((__noreturn__)) void	pthread_exit(void*);
+
+/* a pair in one block: pthread_exit runs what is pushed, last first */
+struct __cxx_cleanup {
+	void	(*__fn)(void*);
+	void	*__arg;
+	struct __cxx_cleanup	*__next;
+};
+void	__cxx_cleanpush(struct __cxx_cleanup*);
+void	__cxx_cleanpop(int);
+#define pthread_cleanup_push(f, a)	{ struct __cxx_cleanup __cxx_c = {(f), (a), 0}; __cxx_cleanpush(&__cxx_c);
+#define pthread_cleanup_pop(e)	__cxx_cleanpop(e); }
 pthread_t	pthread_self(void);
 int	pthread_equal(pthread_t, pthread_t);
 int	pthread_attr_init(pthread_attr_t*);
