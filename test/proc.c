@@ -50,6 +50,8 @@ environment(void)
 
 	s = env("path");
 	check("environ has path", s != NULL && strchr(s, 1) != NULL);
+	s = env("PATH");
+	check("environ has PATH", s != NULL && strstr(s, "/bin") != NULL && strchr(s, 1) == NULL);
 	check("setenv", setenv("cxx9test", "one", 1) == 0 && (s = getenv("cxx9test")) != NULL
 		&& strcmp(s, "one") == 0);
 	check("setenv keeps", setenv("cxx9test", "two", 0) == 0 && strcmp(getenv("cxx9test"), "one") == 0);
