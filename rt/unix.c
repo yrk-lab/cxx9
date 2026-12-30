@@ -47,6 +47,8 @@ extern int	__cxx_fddup(int, int);	/* rt/net.c */
 extern int	closesocket(int);
 extern void	__cxx_seterrno(void);	/* rt/posix.c */
 
+static void	closeonexec(void);
+
 static int
 seterrno(int e)
 {
@@ -134,13 +136,96 @@ execvp(char *file, char **argv)
 		snprint(buf, sizeof buf, "/bin/%s", file);
 		file = buf;
 	}
+	closeonexec();
 	exec(file, argv);
 	return seterrno(Enoent);
+}
+
+/*
+ * Close-on-exec set after a file is open (fcntl's F_SETFD): Plan 9 has
+ * it only at open (OCEXEC), so exec closes these itself.  The file is
+ * remembered, so that a later file with the same number is not closed.
+ */
+typedef struct Cloexec Cloexec;
+struct Cloexec
+{
+	int	set;
+	ushort	type;
+	uint	dev;
+	uvlong	path;
+};
+
+enum
+{
+	Nfd	= 1024,		/* include/sys/select.h: FD_SETSIZE */
+};
+
+static Lock	cloexeclk;
+static Cloexec	cloexec[Nfd];
+
+static int
+samefile(int fd, Cloexec *c)
+{
+	Dir *d;
+	int r;
+
+	d = dirfstat(fd);
+	if(d == nil)
+		return 0;
+	r = d->type == c->type && d->dev == c->dev && d->qid.path == c->path;
+	free(d);
+	return r;
+}
+
+/* rt/net.c: fcntl */
+void
+__cxx_setcloexec(int fd, int on)
+{
+	Dir *d;
+
+	if(fd < 0 || fd >= Nfd)
+		return;
+	lock(&cloexeclk);
+	cloexec[fd].set = 0;
+	if(on && (d = dirfstat(fd)) != nil){
+		cloexec[fd].set = 1;
+		cloexec[fd].type = d->type;
+		cloexec[fd].dev = d->dev;
+		cloexec[fd].path = d->qid.path;
+		free(d);
+	}
+	unlock(&cloexeclk);
+}
+
+int
+__cxx_getcloexec(int fd)
+{
+	int r;
+
+	if(fd < 0 || fd >= Nfd)
+		return 0;
+	lock(&cloexeclk);
+	r = cloexec[fd].set && samefile(fd, &cloexec[fd]);
+	unlock(&cloexeclk);
+	return r;
+}
+
+static void
+closeonexec(void)
+{
+	int fd;
+
+	lock(&cloexeclk);
+	for(fd = 0; fd < Nfd; fd++)
+		if(cloexec[fd].set && samefile(fd, &cloexec[fd]))
+			close(fd);
+	unlock(&cloexeclk);
 }
 
 int
 execv(char *file, char **argv)
 {
+	closeonexec();
 	exec(file, argv);
 	__cxx_seterrno();
 	return -1;
@@ -178,6 +263,7 @@ execve(char *file, char **argv, char **envp)
 			close(fd);
 		free(v);
 	}
+	closeonexec();
 	exec(file, argv);
 	__cxx_seterrno();
 	return -1;

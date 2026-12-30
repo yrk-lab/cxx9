@@ -1,15 +1,19 @@
 /*
  * What a Unix program asks of its process: environ, setenv and
- * unsetenv, fork with execv and execve, waitpid's statuses, times,
- * rewinddir, setlocale and pthread_exit.  Prints a line for each and
+ * unsetenv, fork with execv and execve, waitpid's statuses,
+ * close-on-exec, times, rewinddir, setlocale, EPIPE and pthread_exit.  Prints a line for each and
  * FAIL for what is wrong.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <locale.h>
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/times.h>
@@ -52,6 +56,8 @@ environment(void)
 	check("setenv's bad name", setenv("a=b", "c", 1) == -1);
 }
 
+static void	closeonexec(void);
+
 static int
 run(char *cmd, char **envp)
 {
@@ -93,6 +99,32 @@ processes(void)
 	check("waitpid WNOHANG", waitpid(pid, &st, WNOHANG) == 0);
 	check("waitpid after", waitpid(pid, &st, 0) == pid && st == 0);
 	check("waitpid with none", waitpid(-1, &st, 0) == -1);
+	closeonexec();
+}
+
+/* a child's exec closes a pipe set close-on-exec, so its reader sees the end */
+static void
+closeonexec(void)
+{
+	int p[2], pid, st;
+	char c;
+
+	check("pipe", pipe(p) == 0);
+	check("F_SETFD", fcntl(p[1], F_SETFD, FD_CLOEXEC) == 0 && fcntl(p[1], F_GETFD) == FD_CLOEXEC
+		&& fcntl(p[0], F_GETFD) == 0);
+	pid = fork();
+	if(pid == 0){
+		char *argv[] = {"rc", "-c", "sleep 2", NULL};
+		close(p[0]);
+		execv("/bin/rc", argv);
+		_exit(127);
+	}
+	close(p[1]);
+	check("close-on-exec", read(p[0], &c, 1) == 0 && waitpid(pid, &st, 0) == pid);
+	close(p[0]);
+	check("a closed fd forgets it", pipe(p) == 0 && fcntl(p[1], F_GETFD) == 0);
+	close(p[0]);
+	close(p[1]);
 }
 
 static void
@@ -114,6 +146,26 @@ counts(void)
 	closedir(d);
 	check("rewinddir", n > 0 && n == m);
 	check("setlocale", setlocale(LC_MESSAGES, NULL) != NULL && setlocale(LC_ALL, "C.UTF-8") != NULL);
+}
+
+/* a write to a pipe nobody reads, with SIGPIPE ignored, before and after net.c */
+static void
+epipe(void)
+{
+	struct pollfd f;
+	int p[2];
+
+	signal(SIGPIPE, SIG_IGN);
+	pipe(p);
+	close(p[0]);
+	errno = 0;
+	check("EPIPE", write(p[1], "x", 1) == -1 && errno == EPIPE);
+	f.fd = p[1];
+	f.events = POLLOUT;
+	poll(&f, 1, 0);
+	errno = 0;
+	check("EPIPE after poll", write(p[1], "x", 1) == -1 && errno == EPIPE);
+	close(p[1]);
 }
 
 static void*
@@ -139,6 +191,7 @@ main(void)
 	environment();
 	processes();
 	counts();
+	epipe();
 	threads();
 	printf("proc: %s\n", failed ? "FAIL" : "PASS");
 	exit(failed);

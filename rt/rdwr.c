@@ -12,20 +12,32 @@ long	(*__cxx_sockread)(int, void*, long);
 long	(*__cxx_sockwrite)(int, void*, long);
 int	(*__cxx_sockclose)(int);
 
+extern void	__cxx_seterrno(void);	/* posix.c */
+
 long
 read(int fd, void *b, long n)
 {
+	long r;
+
 	if(__cxx_sockread != nil)
 		return (*__cxx_sockread)(fd, b, n);
-	return pread(fd, b, n, -1LL);
+	r = pread(fd, b, n, -1LL);
+	if(r < 0)
+		__cxx_seterrno();
+	return r;
 }
 
 long
 write(int fd, void *b, long n)
 {
+	long r;
+
 	if(__cxx_sockwrite != nil)
 		return (*__cxx_sockwrite)(fd, b, n);
-	return pwrite(fd, b, n, -1LL);
+	r = pwrite(fd, b, n, -1LL);
+	if(r < 0)
+		__cxx_seterrno();
+	return r;
 }
 
 /* stdio.c's close */

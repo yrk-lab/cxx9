@@ -29,6 +29,7 @@ enum
 	/* include/errno.h */
 	EPERM		= 1,
 	ENOENT		= 2,
+	EINTR		= 4,
 	EIO		= 5,
 	EBADF		= 9,
 	ENOMEM		= 12,
@@ -41,6 +42,7 @@ enum
 	EINVAL		= 22,
 	ENOSPC		= 28,
 	EROFS		= 30,
+	EPIPE		= 32,
 	ENAMETOOLONG	= 36,
 	ENOSYS		= 38,
 	ENOTEMPTY	= 39,
@@ -177,6 +179,10 @@ seterrno(void)
 		n = EBADF;
 	else if(strstr(e, "full") != nil)
 		n = ENOSPC;
+	else if(strstr(e, "closed pipe") != nil || strstr(e, "hungup") != nil)
+		n = EPIPE;
+	else if(strstr(e, "interrupted") != nil)
+		n = EINTR;
 	else
 		n = EIO;
 	*__errno() = n;
