@@ -1,17 +1,21 @@
 /*
  * POSIX shared memory (shm_open; mmap, ftruncate, close and dup of its
  * fds) in one global segment (#g) that a program and the programs it
- * starts attach at the same address.  The first shm_open of a family
- * makes the segment and names it in $cxx9shm for the others.  Blocks
- * are page-rounded, with a header page, counted by the fds, mappings
- * and messages in flight that hold them; the last one frees the block.
- * A block's offset is what sendmsg sends for its fd (rt/net.c).  A
- * program that execs keeps the segment.
+ * starts attach at the same address.  The segment's name, cxx9.pid, is
+ * chosen in $cxx9shm when the first program of the family starts,
+ * before it starts any other (rt/env.c), as each program has a copy of
+ * its parent's environment; the first process that needs the segment
+ * makes it, and the others attach it.  Blocks are page-rounded, with a
+ * header page, counted by the fds, mappings and messages in flight that
+ * hold them; the last one frees the block.  A block's offset is what
+ * sendmsg sends for its fd (rt/net.c).  A program that execs keeps the
+ * segment.
  *
  * shm_open makes a new block whatever the name: a name is never shared
  * (WebKit unlinks it at once), and shm_unlink does nothing.  The pages
- * of freed blocks stay with the segment, which goes away when its
- * maker exits and the last process detaches.
+ * of freed blocks stay with the segment.  Its name is removed with the
+ * maker's last file of it, also when the maker is killed; the segment
+ * goes when the last process detaches.
  */
 #include <u.h>
 #include <libc.h>
@@ -109,15 +113,6 @@ haveseg(void)
 	return 0;
 }
 
-static void
-dropseg(void)
-{
-	char buf[64];
-
-	snprint(buf, sizeof buf, "#g/%s", segname);
-	remove(buf);
-}
-
 /*
  * A process of the program that started before the segment was
  * attached hasn't got it (threads are processes): its first touch
@@ -137,13 +132,71 @@ faulted(char *note)
 	return segattach(0, segname, nil, 0) != (void*)-1;
 }
 
+/* the name of the family's segment, chosen before any child starts */
+void
+__cxx_shmname(void)
+{
+	char buf[32];
+
+	if(access("/env/cxx9shm", AEXIST) == 0)
+		return;
+	snprint(buf, sizeof buf, "cxx9.%d", getpid());
+	putenv("cxx9shm", buf);
+}
+
+/* attaches the family's segment, if it is there */
+static void*
+join(void)
+{
+	void *va;
+
+	va = segattach(0, segname, nil, 0);
+	if(va == (void*)-1 && haveseg())
+		va = (void*)arenava;
+	return va != (void*)-1 ? va : nil;
+}
+
+/*
+ * makes the family's segment, open while this program runs, so that its
+ * name goes with the program; nil if another process was first
+ */
+static void*
+make(void)
+{
+	static int keep = -1;
+	char buf[64];
+	void *va;
+	int fd;
+
+	snprint(buf, sizeof buf, "#g/%s", segname);
+	if((keep = create(buf, OREAD|ORCLOSE, DMDIR|0700)) < 0)
+		return nil;
+	snprint(buf, sizeof buf, "#g/%s/ctl", segname);
+	if((fd = open(buf, OWRITE)) < 0)
+		goto gone;
+	if(fprint(fd, "va %#llux %#llux", arenava, arenalen) < 0){
+		close(fd);
+		goto gone;
+	}
+	close(fd);
+	if((va = segattach(0, segname, nil, 0)) == (void*)-1)
+		goto gone;
+	((Arena*)va)->top = Page;
+	return va;
+
+gone:
+	close(keep);
+	keep = -1;
+	return nil;
+}
+
 /* attaches the family's segment, making it if there is none */
 static int
 attach(void)
 {
-	char *name, buf[64];
+	char *name;
 	void *va;
-	int fd;
+	int i;
 
 	lock(&shmlock);
 	if(arena != nil){
@@ -151,44 +204,30 @@ attach(void)
 		return 0;
 	}
 	setspace();
-	if((name = getenv("cxx9shm")) != nil){
-		snprint(segname, sizeof segname, "%s", name);
-		free(name);
-		va = segattach(0, segname, nil, 0);
-		if(va == (void*)-1 && haveseg())
-			va = (void*)arenava;
-		if(va != (void*)-1){
-			arena = va;
-			__cxx_faulted = faulted;
-			unlock(&shmlock);
-			return 0;
+	if((name = getenv("cxx9shm")) == nil){
+		unlock(&shmlock);
+		return -1;
+	}
+	snprint(segname, sizeof segname, "%s", name);
+	free(name);
+
+	/* another process may be making it: wait until it is ready */
+	va = nil;
+	for(i = 0; i < 100 && va == nil; i++){
+		if((va = join()) == nil && (va = make()) == nil)
+			sleep(10);
+		else if(((Arena*)va)->top == 0){
+			sleep(10);
+			if(((Arena*)va)->top == 0)
+				va = nil;
 		}
-		/* gone with the program that made it: make another */
 	}
-	snprint(segname, sizeof segname, "cxx9.%d", getpid());
-	dropseg();
-	snprint(buf, sizeof buf, "#g/%s", segname);
-	if((fd = create(buf, OREAD, DMDIR|0700)) < 0){
+	if(va == nil){
 		unlock(&shmlock);
 		return -1;
 	}
-	close(fd);
-	snprint(buf, sizeof buf, "#g/%s/ctl", segname);
-	if((fd = open(buf, OWRITE)) < 0 ||
-	    fprint(fd, "va %#llux %#llux", arenava, arenalen) < 0 ||
-	    (va = segattach(0, segname, nil, 0)) == (void*)-1){
-		if(fd >= 0)
-			close(fd);
-		dropseg();
-		unlock(&shmlock);
-		return -1;
-	}
-	close(fd);
 	arena = va;
-	arena->top = Page;
 	__cxx_faulted = faulted;
-	putenv("cxx9shm", segname);
-	atexit(dropseg);
 	unlock(&shmlock);
 	return 0;
 }
