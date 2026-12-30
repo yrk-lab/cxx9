@@ -69,6 +69,7 @@ __CXX_OVER int	fstat(int, struct stat*) __asm__("__cxx_fstat");
 int	mkdir(const char*, mode_t);
 int	chmod(const char*, mode_t);
 int	fchmod(int, mode_t);
+mode_t	umask(mode_t);	/* rt/unix.c: kept, not applied */
 #ifdef __cplusplus
 }
 #endif

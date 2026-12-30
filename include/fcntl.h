@@ -28,9 +28,8 @@
 #define AT_REMOVEDIR	0x200
 
 /*
- * fcntl (rt/net.c) knows a socket's O_NONBLOCK; a file has no flags
- * and close-on-exec is fixed when it is opened.  F_DUPFD_CLOEXEC is
- * F_DUPFD.
+ * fcntl (rt/net.c) knows a socket's O_NONBLOCK; a file has no flags.
+ * Close-on-exec set by F_SETFD is done by exec* (rt/unix.c).
  */
 #define F_DUPFD	0
 #define F_DUPFD_CLOEXEC	1030

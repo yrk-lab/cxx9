@@ -39,7 +39,7 @@ enum
 {
 	CHARMAX	= 127,		/* CHAR_MAX: not available */
 	LCALL	= 0,		/* LC_ALL */
-	LCTIME	= 5,		/* LC_TIME, the last */
+	LCMESSAGES	= 6,	/* LC_MESSAGES, the last */
 };
 
 static Lconv lconv = {
@@ -56,9 +56,10 @@ static Lconv lconv = {
 char*
 setlocale(int cat, char *name)
 {
-	if(cat < LCALL || cat > LCTIME)
+	if(cat < LCALL || cat > LCMESSAGES)
 		return nil;
-	if(name == nil || *name == 0 || strcmp(name, "C") == 0 || strcmp(name, "POSIX") == 0)
+	if(name == nil || *name == 0 || strcmp(name, "C") == 0 || strcmp(name, "POSIX") == 0
+	|| strcmp(name, "C.UTF-8") == 0)
 		return "C";
 	return nil;
 }

@@ -19,6 +19,7 @@ int	_nprivates;
 extern Fn	*_cxxinit[];
 extern void	(*_cxxrunmain)(void (*)(void*), void*);
 extern void	exit(int);
+extern void	__cxx_envsetup(void);	/* rt/env.c */
 
 typedef struct Main Main;
 struct Main
@@ -35,6 +36,7 @@ run(void *v)
 	Fn **t, *f;
 
 	m = v;
+	__cxx_envsetup();
 	for(t = _cxxinit; *t != nil; t++)
 		for(f = *t; *f != nil; f++)
 			(*f)();

@@ -1,6 +1,7 @@
 /*
  * What programs written for Unix ask of the system besides files
- * (posix.c): the user, the machine, processes, shared libraries.  There
+ * (posix.c): the user, the machine, the environment, processes, their
+ * times, shared libraries.  There
  * are none of the last, and users have names, not numbers.
  */
 #include <u.h>
@@ -44,6 +45,9 @@ struct Utsname
 extern int	*__errno(void);
 extern int	__cxx_fddup(int, int);	/* rt/net.c */
 extern int	closesocket(int);
+extern void	__cxx_seterrno(void);	/* rt/posix.c */
+
+static void	closeonexec(void);
 
 static int
 seterrno(int e)
@@ -132,8 +136,150 @@ execvp(char *file, char **argv)
 		snprint(buf, sizeof buf, "/bin/%s", file);
 		file = buf;
 	}
+	closeonexec();
 	exec(file, argv);
 	return seterrno(Enoent);
+}
+
+/*
+ * Close-on-exec set after a file is open (fcntl's F_SETFD): Plan 9 has
+ * it only at open (OCEXEC), so exec closes these itself.  The file is
+ * remembered, so that a later file with the same number is not closed.
+ */
+typedef struct Cloexec Cloexec;
+struct Cloexec
+{
+	int	set;
+	ushort	type;
+	uint	dev;
+	uvlong	path;
+};
+
+enum
+{
+	Nfd	= 1024,		/* include/sys/select.h: FD_SETSIZE */
+};
+
+static Lock	cloexeclk;
+static Cloexec	cloexec[Nfd];
+
+static int
+samefile(int fd, Cloexec *c)
+{
+	Dir *d;
+	int r;
+
+	d = dirfstat(fd);
+	if(d == nil)
+		return 0;
+	r = d->type == c->type && d->dev == c->dev && d->qid.path == c->path;
+	free(d);
+	return r;
+}
+
+/* rt/net.c: fcntl */
+void
+__cxx_setcloexec(int fd, int on)
+{
+	Dir *d;
+
+	if(fd < 0 || fd >= Nfd)
+		return;
+	lock(&cloexeclk);
+	cloexec[fd].set = 0;
+	if(on && (d = dirfstat(fd)) != nil){
+		cloexec[fd].set = 1;
+		cloexec[fd].type = d->type;
+		cloexec[fd].dev = d->dev;
+		cloexec[fd].path = d->qid.path;
+		free(d);
+	}
+	unlock(&cloexeclk);
+}
+
+int
+__cxx_getcloexec(int fd)
+{
+	int r;
+
+	if(fd < 0 || fd >= Nfd)
+		return 0;
+	lock(&cloexeclk);
+	r = cloexec[fd].set && samefile(fd, &cloexec[fd]);
+	unlock(&cloexeclk);
+	return r;
+}
+
+static void
+closeonexec(void)
+{
+	int fd;
+
+	lock(&cloexeclk);
+	for(fd = 0; fd < Nfd; fd++)
+		if(cloexec[fd].set && samefile(fd, &cloexec[fd]))
+			close(fd);
+	unlock(&cloexeclk);
+}
+
+int
+execv(char *file, char **argv)
+{
+	closeonexec();
+	exec(file, argv);
+	__cxx_seterrno();
+	return -1;
+}
+
+/*
+ * The environment becomes envp's alone (a new environment group), even
+ * if exec then fails: it is for a forked child.  1 bytes in a value
+ * are rc's list separators again (rt/env.c).
+ */
+int
+execve(char *file, char **argv, char **envp)
+{
+	char *s, *v, *p;
+	int fd;
+
+	rfork(RFCENVG);
+	for(; envp != nil && *envp != nil; envp++){
+		v = strchr(*envp, '=');
+		if(v == nil || v == *envp)
+			continue;
+		s = smprint("/env/%.*s", (int)(v - *envp), *envp);
+		if(s == nil)
+			continue;
+		v = strdup(v+1);
+		fd = create(s, OWRITE, 0666);
+		free(s);
+		if(v != nil && fd >= 0){
+			for(p = v; *p != 0; p++)
+				if(*p == 1)
+					*p = 0;
+			write(fd, v, p - v);
+		}
+		if(fd >= 0)
+			close(fd);
+		free(v);
+	}
+	closeonexec();
+	exec(file, argv);
+	__cxx_seterrno();
+	return -1;
+}
+
+/* kept and given back, not applied: Plan 9 has no umask */
+static uint	mask = 022;
+
+uint
+umask(uint m)
+{
+	uint old;
+
+	old = mask;
+	mask = m & 0777;
+	return old;
 }
 
 void
@@ -242,4 +388,40 @@ int
 flock(int, int)
 {
 	return 0;
+}
+
+/* include/stdlib.h: the environment is /env */
+int
+setenv(char *name, char *val, int overwrite)
+{
+	char *s;
+
+	if(name == nil || *name == 0 || strchr(name, '=') != nil)
+		return seterrno(Einval);
+	if(!overwrite && (s = getenv(name)) != nil){
+		free(s);
+		return 0;
+	}
+	if(putenv(name, val) < 0)
+		return seterrno(Einval);
+	return 0;
+}
+
+int
+unsetenv(char *name)
+{
+	char buf[256];
+
+	if(name == nil || *name == 0 || strchr(name, '=') != nil)
+		return seterrno(Einval);
+	snprint(buf, sizeof buf, "/env/%s", name);
+	remove(buf);
+	return 0;
+}
+
+/* include/sys/times.h, in milliseconds */
+long
+__cxx_times(long *t)
+{
+	return times(t);
 }

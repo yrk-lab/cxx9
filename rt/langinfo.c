@@ -21,7 +21,7 @@ enum
 	Amstr,
 	Pmstr,
 	Yesexpr,
-	Noexpr,
+	Noexpr,		/* then DAY_1... ABMON_12, CRNCYSTR */
 };
 
 extern int*	__errno(void);
@@ -41,6 +41,14 @@ static char *info[] =
 	[Pmstr]		"PM",
 	[Yesexpr]	"^[yY]",
 	[Noexpr]	"^[nN]",
+	"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+	"Saturday",
+	"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
+	"January", "February", "March", "April", "May", "June", "July",
+	"August", "September", "October", "November", "December",
+	"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+	"Nov", "Dec",
+	"-",		/* CRNCYSTR */
 };
 
 void*

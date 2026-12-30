@@ -13,6 +13,7 @@
 extern void	_Z12__call_ctorsv(void);
 extern int	__cxxmain(int, char**);
 extern void	exit(int);
+extern void	__cxx_envsetup(void);	/* rt/env.c */
 
 Libthread	*_cxxlt;		/* not libthread's: threadmain.c */
 
@@ -22,6 +23,7 @@ static char	**argv;
 static void
 cxxmain(void*)
 {
+	__cxx_envsetup();
 	_Z12__call_ctorsv();
 	exit(__cxxmain(argc, argv));
 }

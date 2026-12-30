@@ -18,6 +18,7 @@
 #define RLIMIT_CORE	4
 #define RLIMIT_NOFILE	7
 #define RLIMIT_AS	9
+#define RLIM_NLIMITS	16
 
 #ifdef __cplusplus
 extern "C" {

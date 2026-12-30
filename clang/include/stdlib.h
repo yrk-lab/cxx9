@@ -31,6 +31,8 @@ __attribute__((__noreturn__)) void	exit(int);		/* rt/exit.c */
 __attribute__((__noreturn__)) void	_Exit(int);
 __attribute__((__noreturn__)) void	quick_exit(int);
 char*	getenv(const char*);
+int	setenv(const char*, const char*, int);	/* rt/unix.c */
+int	unsetenv(const char*);
 int	system(const char*);
 unsigned int	arc4random(void);	/* rt/stdlib.c: truerand(2) */
 double	atof(const char*);

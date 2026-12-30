@@ -84,6 +84,7 @@ enum
 	Msgdontwait	= 0x40,
 	Fdupfd		= 0,
 	Fdupfdcloexec	= 1030,
+	Fdcloexec	= 1,	/* FD_CLOEXEC */
 	Nmsg		= 32*1024,	/* a pipe's longest whole write */
 	Nsrvname	= 31,
 	Protocoltcp	= 6,
@@ -317,6 +318,9 @@ extern uvlong	__cxx_shmsend(int);
 extern int	__cxx_shmrecv(uvlong);
 extern int	__cxx_shmclose(int);
 extern int	__cxx_shmdup(int, int);
+extern void	__cxx_setcloexec(int, int);	/* unix.c */
+extern void	__cxx_seterrno(void);	/* posix.c */
+extern int	__cxx_getcloexec(int);
 extern int	shm_open(const char*, int, uint);
 int	closesocket(int);
 long	sendmsg(int, const Msghdr*, int);
@@ -1612,6 +1616,18 @@ __cxx_recv(int fd, void *b, long n, int flags)
  * read here.  The end is told once, as a file or a terminal can have more
  * after it, and a pipe gives it again.
  */
+/* a file's read or write, with errno */
+static long
+fileio(int fd, void *b, long n, int w)
+{
+	long r;
+
+	r = w ? pwrite(fd, b, n, -1) : pread(fd, b, n, -1);
+	if(r < 0)
+		__cxx_seterrno();
+	return r;
+}
+
 static long
 sockread(int fd, void *b, long n)
 {
@@ -1620,7 +1636,7 @@ sockread(int fd, void *b, long n)
 	long len;
 
 	if(n <= 0 || (s = findsock(fd)) == nil)
-		return pread(fd, b, n, -1);
+		return fileio(fd, b, n, 0);
 	if(!s->plain)
 		return __cxx_recv(fd, b, n, 0);
 	w = nil;
@@ -1631,7 +1647,7 @@ sockread(int fd, void *b, long n)
 		if(!s->reading && !s->nonblock){
 			unlock(&s->lk);
 			waitend(w);
-			return pread(fd, b, n, -1);
+			return fileio(fd, b, n, 0);
 		}
 		unlock(&s->lk);
 		if(s->nonblock && pipelen(fd) == 0 && s->nbuf == 0 && !s->eof){
@@ -1671,7 +1687,7 @@ static long
 sockwrite(int fd, void *b, long n)
 {
 	if(realsock(fd) == nil)
-		return pwrite(fd, b, n, -1);
+		return fileio(fd, b, n, 1);
 	return __cxx_send(fd, b, n, 0);
 }
 
@@ -2125,7 +2141,17 @@ fcntl(int fd, int cmd, ...)
 	if(cmd == Fdupfd || cmd == Fdupfdcloexec){
 		if((v = dup(fd, -1)) < 0)
 			return seterrno(Ebadf);
+		__cxx_setcloexec(v, cmd == Fdupfdcloexec);
 		return __cxx_fddup(fd, v);
+	}
+	if(cmd == Fgetfd)
+		return __cxx_getcloexec(fd) ? Fdcloexec : 0;
+	if(cmd == Fsetfd){
+		va_start(arg, cmd);
+		v = va_arg(arg, int);
+		va_end(arg);
+		__cxx_setcloexec(fd, v & Fdcloexec);
+		return 0;
 	}
 	if(cmd == Fsetfl){
 		va_start(arg, cmd);
@@ -2145,18 +2171,12 @@ fcntl(int fd, int cmd, ...)
 			p = va_arg(arg, void*);
 			va_end(arg);
 			return __cxx_filelock(fd, cmd, p);
-		case Fgetfd:
-		case Fsetfd:
-			return 0;
 		case Fgetfl:
 			return s != nil && s->nonblock ? Ononblock : 0;
 		}
 		return seterrno(Einval);
 	}
 	switch(cmd){
-	case Fgetfd:
-	case Fsetfd:
-		return 0;
 	case Fgetfl:
 		return s->nonblock ? Ononblock : 0;
 	}
