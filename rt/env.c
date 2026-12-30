@@ -5,7 +5,9 @@
  *
  * As on Unix, what the program changes is its own and its children's:
  * it has a copy of its parent's environment.  Programs that look for
- * commands read PATH; without one, it is made from $path.
+ * commands read PATH; without one, it is made from $path.  The name of
+ * the shared memory segment that a program and its children share is
+ * chosen here too, before any child starts (rt/shm.c).
  */
 #include <u.h>
 #include <libc.h>
@@ -44,6 +46,8 @@ envvar(Dir *d)
 	return v;
 }
 
+extern void	__cxx_shmname(void);	/* rt/shm.c */
+
 /* $path's directories with colons between */
 static void
 unixpath(void)
@@ -79,6 +83,7 @@ __cxx_envsetup(void)
 
 	rfork(RFENVG);
 	unixpath();
+	__cxx_shmname();
 	d = nil;
 	n = 0;
 	fd = open("/env", OREAD);
