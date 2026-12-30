@@ -12,3 +12,9 @@ __cxx_tm(Tm *p, vlong t, int local)
 	*p = *(local ? localtime(t) : gmtime(t));
 	return p;
 }
+
+/* localtime reads /env/timezone itself */
+void
+tzset(void)
+{
+}
