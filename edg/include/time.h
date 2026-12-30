@@ -34,6 +34,8 @@ struct timespec {
 struct tm {
 	int	tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year;
 	int	tm_wday, tm_yday, tm_isdst;
+	long	tm_gmtoff;	/* POSIX 2024: seconds east of UTC */
+	const char	*tm_zone;	/* and the zone's name */
 };
 clock_t	clock(void);
 double	difftime(time_t, time_t);

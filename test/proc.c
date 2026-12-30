@@ -1,8 +1,8 @@
 /*
  * What a Unix program asks of its process: environ, setenv and
  * unsetenv, fork with execv and execve, waitpid's statuses,
- * close-on-exec, times, rewinddir, setlocale, EPIPE, pthread_exit
- * and its cleanup handlers.  Prints a line for each and
+ * close-on-exec, times, the time zone, rewinddir, setlocale, EPIPE,
+ * pthread_exit and its cleanup handlers.  Prints a line for each and
  * FAIL for what is wrong.
  */
 #include <stdio.h>
@@ -171,6 +171,24 @@ epipe(void)
 	close(p[1]);
 }
 
+/* struct tm's zone, and strftime's %z and %Z */
+static void
+zone(void)
+{
+	time_t t;
+	struct tm tm;
+	char b[64];
+
+	t = 0;
+	gmtime_r(&t, &tm);
+	check("gmtime's zone", tm.tm_gmtoff == 0 && tm.tm_zone != NULL);
+	t = time(NULL);
+	localtime_r(&t, &tm);
+	strftime(b, sizeof b, "%z %Z", &tm);
+	check("strftime's zone", strlen(b) >= 6 && (b[0] == '+' || b[0] == '-')
+		&& strcmp(b+6, tm.tm_zone) == 0);
+}
+
 static int cleaned;
 
 static void
@@ -211,6 +229,7 @@ main(void)
 	processes();
 	counts();
 	epipe();
+	zone();
 	threads();
 	printf("proc: %s\n", failed ? "FAIL" : "PASS");
 	exit(failed);

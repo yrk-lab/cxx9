@@ -23,6 +23,8 @@ struct tm
 	int	tm_wday;
 	int	tm_yday;
 	int	tm_isdst;
+	long	tm_gmtoff;
+	char	*tm_zone;
 };
 
 struct Timespec
@@ -49,6 +51,26 @@ static char *month[] = {
 
 extern Tm *__cxx_tm(Tm*, vlong, int);	/* rt/tm$SYS.c */
 
+/* the zones' names, which a struct tm points to */
+static char*
+zonename(char *z)
+{
+	static char names[8][16];
+	static Lock lk;
+	int i;
+
+	lock(&lk);
+	for(i = 0; i < nelem(names) && names[i][0] != 0; i++)
+		if(strcmp(names[i], z) == 0)
+			break;
+	if(i == nelem(names))
+		i = 0;
+	if(names[i][0] == 0)
+		strecpy(names[i], names[i]+sizeof names[i], z);
+	unlock(&lk);
+	return names[i];
+}
+
 static void
 fromtm(struct tm *t, Tm *p)
 {
@@ -61,6 +83,8 @@ fromtm(struct tm *t, Tm *p)
 	t->tm_wday = p->wday;
 	t->tm_yday = p->yday;
 	t->tm_isdst = 0;
+	t->tm_gmtoff = p->tzoff;
+	t->tm_zone = zonename(p->zone);
 }
 
 /* days from 1970-01-01 to y-m-d, m in 1..12 (proleptic Gregorian) */
@@ -332,8 +356,13 @@ ftime(char *s, char *e, char *fmt, struct tm *t)
 			snprint(buf, sizeof buf, "%d", t->tm_year+1900);
 			break;
 		case 'z':
+			n = t->tm_gmtoff / 60;
+			snprint(buf, sizeof buf, "%c%02d%02d", n < 0 ? '-' : '+',
+				abs(n)/60, abs(n)%60);
+			break;
 		case 'Z':
-			break;		/* the zone is not in a struct tm */
+			snprint(buf, sizeof buf, "%s", t->tm_zone != nil ? t->tm_zone : "");
+			break;
 		case '%':
 			strcpy(buf, "%");
 			break;
