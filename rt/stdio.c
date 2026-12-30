@@ -16,6 +16,8 @@ enum
 {
 	EOF	= -1,
 	Nfile	= 90,		/* FOPEN_MAX */
+	Einval	= 22,		/* include/errno.h */
+	Emfile	= 24,
 	Bufsize	= 8192,		/* BUFSIZ */
 	Ltmpnam	= 64,		/* L_tmpnam */
 
@@ -70,6 +72,8 @@ usize	fwrite(void*, usize, usize, FILE*);
 
 /* cxx.h's */
 extern int	__cxx_fdclose(int);	/* rdwr.c */
+extern void	__cxx_seterrno(void);	/* posix.c: errno from the error string */
+extern int	*__errno(void);
 long	(*__cxx_stdinread)(void*, long);
 void	(*__cxx_stdoutcopy)(char*, long);
 
@@ -246,10 +250,13 @@ openf(FILE *f, char *name, char *mode)
 		flags = (plus ? Fread : 0)|Fwrite|Fappend;
 		break;
 	default:
+		*__errno() = Einval;
 		return -1;
 	}
-	if(fd < 0)
+	if(fd < 0){
+		__cxx_seterrno();
 		return -1;
+	}
 	memset(f, 0, sizeof *f);
 	f->fd = fd;
 	f->flags = Fused|flags;
@@ -263,8 +270,10 @@ fopen(char *name, char *mode)
 	FILE *f;
 
 	f = newfile();
-	if(f == nil)
+	if(f == nil){
+		*__errno() = Emfile;
 		return nil;
+	}
 	if(openf(f, name, mode) < 0){
 		f->flags = 0;
 		return nil;

@@ -40,6 +40,8 @@ enum
 	Nprocessors	= 84,	/* _SC_NPROCESSORS_ONLN */
 	Pagesize	= 30,	/* _SC_PAGE_SIZE */
 	Physpages	= 85,	/* _SC_PHYS_PAGES */
+	Clktck		= 2,	/* _SC_CLK_TCK */
+	Iovmax		= 60,	/* _SC_IOV_MAX */
 };
 
 typedef struct Thread Thread;
@@ -77,6 +79,7 @@ struct Thread
 	int	exited;
 	long	wsem;		/* waiting on a condition variable */
 	Thread	*wnext;
+	jmp_buf	exitjmp;	/* pthread_exit */
 };
 
 /* include/pthread.h */
@@ -240,7 +243,8 @@ threadstart(void *a)
 
 	t = a;
 	t->pid = getpid();
-	t->ret = t->fn(t->arg);
+	if(setjmp(t->exitjmp) == 0)
+		t->ret = t->fn(t->arg);
 	__cxx_threaddtors();
 	for(i = 0; i < nkeys; i++)
 		if(keydtor[i] != nil && (v = t->key[i]) != nil){
@@ -313,6 +317,19 @@ pthread_detach(Thread *t)
 	if(e)
 		free(t->state);
 	return 0;
+}
+
+/* the main thread's exit ends the program */
+void
+pthread_exit(void *ret)
+{
+	Thread *t;
+
+	t = self();
+	if(t == &mainthread)
+		exit(0);
+	t->ret = ret;
+	longjmp(t->exitjmp, 1);
 }
 
 Thread*
@@ -737,6 +754,10 @@ sysconf(int name)
 		return 4096;
 	if(name == Physpages)
 		return physpages();
+	if(name == Clktck)
+		return 1000;
+	if(name == Iovmax)
+		return 1024;
 	if(name != Nprocessors)
 		return -1;
 	n = 1;

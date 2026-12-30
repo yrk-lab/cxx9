@@ -8,7 +8,7 @@
 
 cxx=edg
 SYS=9front
-TESTS=threads net unixsock flock shmthread poll log maths
+TESTS=threads net unixsock flock shmthread poll log maths proc
 
 <../files.mk
 

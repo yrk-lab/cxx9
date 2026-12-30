@@ -26,6 +26,7 @@ typedef unsigned short	sa_family_t;
 #define PF_LOCAL	AF_UNIX
 #define PF_INET	AF_INET
 #define PF_INET6	AF_INET6
+#define SOMAXCONN	128	/* listen: announce takes no backlog */
 #define SOCK_STREAM	1
 #define SOCK_DGRAM	2
 #define SOCK_SEQPACKET	5

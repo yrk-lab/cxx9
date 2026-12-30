@@ -182,6 +182,13 @@ seterrno(void)
 	*__errno() = n;
 }
 
+/* for stdio.c */
+void
+__cxx_seterrno(void)
+{
+	seterrno();
+}
+
 /* the native calls take "" for "." */
 static int
 nopath(char *name)
@@ -740,6 +747,16 @@ readdir(Dirstream *dp)
 	dp->ent.d_type = d->mode & DMDIR ? DT_DIR : DT_REG;
 	strcpy(dp->ent.d_name, d->name);
 	return &dp->ent;
+}
+
+void
+rewinddir(Dirstream *dp)
+{
+	free(dp->ents);
+	dp->ents = nil;
+	dp->n = 0;
+	dp->i = 0;
+	seek(dp->fd, 0, 0);
 }
 
 int

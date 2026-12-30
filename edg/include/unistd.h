@@ -10,6 +10,7 @@
 
 #define _POSIX_VERSION	200809L
 #define _POSIX_TIMERS	200809L	/* clock_gettime (rt/time.c) */
+#define _POSIX_THREADS	200809L	/* pthread.h (rt/thread.c) */
 #define STDIN_FILENO	0
 #define STDOUT_FILENO	1
 #define STDERR_FILENO	2
@@ -20,6 +21,8 @@
 #define _PC_LINK_MAX	0
 #define _PC_NAME_MAX	3
 #define _PC_PATH_MAX	4
+#define _SC_CLK_TCK	2	/* times counts milliseconds */
+#define _SC_IOV_MAX	60
 #define _SC_NPROCESSORS_ONLN	84
 #define _SC_PAGE_SIZE	30
 #define _SC_PAGESIZE	30
@@ -35,6 +38,7 @@ extern "C" {
 #endif
 int	access(const char*, int);
 long	sysconf(int);
+extern char	**environ;	/* rt/env.c */
 int	isatty(int);
 int	close(int);
 int	chdir(const char*);
@@ -71,6 +75,8 @@ int	__cxx_dup(int);
 int	dup2(int, int);
 int	fork(void);
 int	setsid(void);
+int	execv(const char*, char *const*);
+int	execve(const char*, char *const*, char *const*);
 int	execvp(const char*, char *const*);
 void	_exit(int);
 unsigned int	getuid(void);

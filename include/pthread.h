@@ -57,6 +57,7 @@ typedef struct {
 int	pthread_create(pthread_t*, const pthread_attr_t*, void *(*)(void*), void*);
 int	pthread_join(pthread_t, void**);
 int	pthread_detach(pthread_t);
+__attribute__((__noreturn__)) void	pthread_exit(void*);
 pthread_t	pthread_self(void);
 int	pthread_equal(pthread_t, pthread_t);
 int	pthread_attr_init(pthread_attr_t*);

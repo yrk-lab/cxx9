@@ -41,6 +41,8 @@ time_t	mktime(struct tm*);
 time_t	time(time_t*);
 int	timespec_get(struct timespec*, int);
 int	clock_gettime(clockid_t, struct timespec*);
+int	clock_getres(clockid_t, struct timespec*);
+void	tzset(void);
 int	nanosleep(const struct timespec*, struct timespec*);
 char*	asctime(const struct tm*);
 char*	ctime(const time_t*);

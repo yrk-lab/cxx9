@@ -12,6 +12,9 @@
 #define SIGFPE	8
 #define SIGILL	4
 #define SIGINT	2
+#define SIGKILL	9
+#define SIGUSR1	10
+#define SIGUSR2	12
 #define SIGSEGV	11
 #define SIGTERM	15
 #define SIG_DFL	((void(*)(int))0)
@@ -37,6 +40,8 @@ struct sigaction {
 	void	(*sa_restorer)(void);
 };
 #define SA_RESTART	0x10000000
+#define SA_ONSTACK	0x08000000	/* accepted, no effect */
+#define SA_NODEFER	0x40000000	/* accepted, no effect */
 #define SIG_BLOCK	0
 #define SIG_UNBLOCK	1
 #define SIG_SETMASK	2

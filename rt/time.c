@@ -384,6 +384,23 @@ clock_gettime(int id, Timespec *ts)
 	return 0;
 }
 
+/* the CPU clocks count milliseconds */
+int
+clock_getres(int id, Timespec *ts)
+{
+	if(ts != nil){
+		ts->tv_sec = 0;
+		ts->tv_nsec = id == 2 || id == 3 ? 1000000 : 1;
+	}
+	return 0;
+}
+
+/* localtime reads the zone itself */
+void
+tzset(void)
+{
+}
+
 void	(*__cxx_presleep)(void);	/* cxx.h */
 
 int

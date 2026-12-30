@@ -42,6 +42,8 @@ time_t	mktime(struct tm*);
 __CXX_OVER time_t	time(time_t*) __asm__("__cxx_time");
 int	timespec_get(struct timespec*, int);
 int	clock_gettime(clockid_t, struct timespec*);
+int	clock_getres(clockid_t, struct timespec*);
+void	tzset(void);
 int	nanosleep(const struct timespec*, struct timespec*);
 __CXX_OVER char*	asctime(const struct tm*) __asm__("__cxx_asctime");
 __CXX_OVER char*	ctime(const time_t*) __asm__("__cxx_ctime");
